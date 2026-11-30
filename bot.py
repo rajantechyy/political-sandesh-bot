@@ -457,14 +457,25 @@ def real_url(gurl):
                 gnewsdecoder = False
         _DECODER = gnewsdecoder
     if not _DECODER:
+        DECODE_STATS["fail"] += 1
         return gurl
-    try:
-        r = _DECODER(gurl, interval=1)
-        if r and r.get("status") and r.get("decoded_url"):
-            return r["decoded_url"]
-    except Exception as e:
-        print(f"[warn] decode fail: {e}", file=sys.stderr)
+    why = ""
+    for attempt in range(3):  # Google kabhi 'thoda ruko' bolta hai: ruk kar dobara
+        try:
+            r = _DECODER(gurl, interval=1 + attempt * 2)
+            if r and r.get("status") and r.get("decoded_url"):
+                DECODE_STATS["ok"] += 1
+                return r["decoded_url"]
+            why = (r or {}).get("message") or str(r)
+        except Exception as e:
+            why = repr(e)
+        time.sleep(2 + attempt * 4)
+    DECODE_STATS["fail"] += 1
+    print(f"[warn] asli link nahi mila ({why[:200]}): {gurl[:90]}", file=sys.stderr)
     return gurl
+
+
+DECODE_STATS = {"ok": 0, "fail": 0}
 
 
 def ago(dt):
@@ -1075,6 +1086,7 @@ def run_digest():
         print(f"[warn] app data: {e}", file=sys.stderr)
     save_state(st)
     print(f"digest: {len(shown)} khabrein")
+    print(f"asli link: {DECODE_STATS['ok']} mile, {DECODE_STATS['fail']} nahi mile")
 
 
 def run_breaking():
@@ -1127,6 +1139,7 @@ def run_breaking():
         print(f"[warn] app data: {e}", file=sys.stderr)
     save_state(st)
     print(f"breaking: {len(picks)} alert")
+    print(f"asli link: {DECODE_STATS['ok']} mile, {DECODE_STATS['fail']} nahi mile")
 
 
 def run_test():
