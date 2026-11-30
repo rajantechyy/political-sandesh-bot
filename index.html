@@ -150,21 +150,6 @@ a { color: inherit; text-decoration: none; }
   </form>
 </div>
 
-<div class="modal" id="pwModal">
-  <div class="lg">
-    <h2 style="margin-top:0">🔑 पासवर्ड बदलें</h2>
-    <div class="note" id="pwWho"></div><br>
-    <input id="cpOld" type="password" placeholder="पुराना पासवर्ड">
-    <input id="cpNew" type="password" placeholder="नया पासवर्ड (कम से कम 6 अक्षर)">
-    <input id="cpNew2" type="password" placeholder="नया पासवर्ड दोबारा">
-    <button class="btn" id="cpMake" type="button">नई लाइन बनाएं</button>
-    <textarea id="cpOut" readonly placeholder="यहाँ नई लाइन आएगी"></textarea>
-    <div class="note" id="cpHelp"></div>
-    <button class="btn2" id="cpCopy" type="button">📋 कॉपी करें</button>
-    <button class="btn2" id="cpClose" type="button">बंद करें</button>
-  </div>
-</div>
-
 <div class="modal" id="adminModal">
   <div class="lg">
     <h2 style="margin-top:0">👤 नया यूज़र बनाएं</h2>
@@ -421,13 +406,8 @@ function startApp(u) {
   ME = u;
   $("#gate").classList.add("hide");
   $("#who").innerHTML = `<span>👤 ${esc(u.name || u.id)}</span><span>` +
-    (u.admin ? `<button id="addUser">➕ नया यूज़र</button>` : "") + `<button id="chpw">🔑 पासवर्ड</button><button id="logout">लॉगआउट</button></span>`;
-  $("#chpw").onclick = () => {
-    $("#pwWho").innerHTML = `ID: <b>${esc(u.id)}</b>`;
-    ["#cpOld", "#cpNew", "#cpNew2", "#cpOut"].forEach(x => $(x).value = "");
-    $("#cpHelp").innerHTML = "";
-    $("#pwModal").classList.add("show");
-  };
+    (u.admin ? `<button id="addUser">➕ नया यूज़र</button>` : "") + `<button id="logout">लॉगआउट</button></span>`;
+
   $("#logout").onclick = logout;
   if (u.admin) $("#addUser").onclick = () => $("#adminModal").classList.add("show");
   try { const c = JSON.parse(localStorage.getItem("ps_cache") || "null"); if (c) { NEWS = c.news || []; UPDATED = c.updated ? new Date(c.updated) : null; render(); } } catch (e) {}
@@ -462,26 +442,13 @@ $("#loginForm").onsubmit = async e => {
 $("#nuMake").onclick = async () => {
   const id = $("#nuId").value.trim().toLowerCase().replace(/\s+/g, ""), name = $("#nuName").value.trim(), pw = $("#nuPw").value;
   if (!id || pw.length < 6) { toast("ID और कम से कम 6 अक्षर का पासवर्ड डालें"); return; }
-  if (users().some(u => u.id.toLowerCase() === id)) { toast("यह ID पहले से है"); return; }
+  const exists = users().find(u => u.id.toLowerCase() === id);
+  if (exists) toast("यह ID पहले से है: users.js में इसकी पुरानी लाइन हटाकर नई डालें");
   const h = await sha(`${id}:${pw}:${SALT}`);
-  $("#nuOut").value = `  { id: "${id}", name: "${name.replace(/"/g, "")}", h: "${h}" },`;
+  const nm = (name || (exists && exists.name) || "").replace(/"/g, "");
+  $("#nuOut").value = `  { id: "${id}", name: "${nm}", ${exists && exists.admin ? "admin: true, " : ""}h: "${h}" },`;
 };
 $("#nuCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#nuOut").value); toast("कॉपी हो गया"); } catch (e) { $("#nuOut").select(); } };
-/* password badalna */
-$("#cpMake").onclick = async () => {
-  const oldPw = $("#cpOld").value, n1 = $("#cpNew").value, n2 = $("#cpNew2").value;
-  if (await sha(`${ME.id.toLowerCase()}:${oldPw}:${SALT}`) !== ME.h) { toast("पुराना पासवर्ड गलत है"); return; }
-  if (n1.length < 6) { toast("नया पासवर्ड कम से कम 6 अक्षर का हो"); return; }
-  if (n1 !== n2) { toast("दोनों नए पासवर्ड एक जैसे नहीं हैं"); return; }
-  const h = await sha(`${ME.id.toLowerCase()}:${n1}:${SALT}`);
-  const name = (ME.name || "").replace(/"/g, "");
-  $("#cpOut").value = `  { id: "${ME.id}", name: "${name}", ${ME.admin ? "admin: true, " : ""}h: "${h}" },`;
-  $("#cpHelp").innerHTML = ME.admin
-    ? "GitHub पर <b>users.js</b> में <b>" + esc(ME.id) + "</b> वाली पुरानी लाइन मिटाकर यह नई लाइन चिपका दें। Commit के 1-2 मिनट बाद नया पासवर्ड चलेगा।"
-    : "यह लाइन कॉपी करके एडमिन को भेजें। एडमिन के बदलने के बाद नया पासवर्ड चलेगा।";
-};
-$("#cpCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#cpOut").value); toast("कॉपी हो गया"); } catch (e) { $("#cpOut").select(); } };
-$("#cpClose").onclick = () => $("#pwModal").classList.remove("show");
 $("#nuClose").onclick = () => $("#adminModal").classList.remove("show");
 
 const sess = validSession(getSession());

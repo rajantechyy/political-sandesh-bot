@@ -4,5 +4,5 @@
 // किसी को हटाना: उसकी लाइन मिटा दें।
 // पासवर्ड यहाँ छिपे (hash) रूप में हैं, असली पासवर्ड यहाँ नहीं लिखा जाता।
 window.PS_USERS = [
-  { id: "admin", name: "एडमिन", admin: true, h: "5487f812a4dda42880de252d0c2a45db9ff7fd689fadc1cb2beae60ddad42b1e" },
+  { id: "admin", name: "एडमिन", admin: true, h: "88ebaa7d4f721fd9ab957a8a3adce0505d8b1adfefbf0eb57cb5761c0d836289" },
 ];
