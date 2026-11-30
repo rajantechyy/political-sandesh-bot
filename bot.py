@@ -67,6 +67,14 @@ POLITICAL_HI = [
     "दल-बदल", "दलबदल", "इस्तीफा", "घोषणापत्र", "जनसभा", "रैली", "पीडीए",
     "विधानसभा", "लोकसभा", "राज्यसभा", "विधान परिषद", "एमएलसी", "पूर्व मंत्री",
     "पूर्व विधायक", "पूर्व सांसद", "नेता", "राज्यमंत्री", "प्रभारी मंत्री",
+    # प्रचार / संगठन
+    "रोड शो", "रोडशो", "पदयात्रा", "जनसंपर्क", "जनसंवाद", "जन चौपाल", "कार्यकर्ता सम्मेलन",
+    "बूथ", "पन्ना प्रमुख", "शक्ति केंद्र", "सदस्यता अभियान", "मोर्चा", "प्रकोष्ठ",
+    "संगठन", "पार्टी कार्यालय", "उपचुनाव", "प्रचार", "जनाधार", "गठबंधन", "विपक्ष",
+    # बड़े नेता
+    "केशव मौर्य", "केशव प्रसाद मौर्य", "ब्रजेश पाठक", "पंकज चौधरी", "राजभर",
+    "संजय निषाद", "अनुप्रिया पटेल", "शिवपाल", "चंद्रशेखर आजाद", "अमित शाह",
+    "नड्डा", "डिंपल यादव", "आजम खान", "ओवैसी",
 ]
 POLITICAL_EN = [
     "bjp", "samajwadi", "bsp", "congress", "nishad party", "sbsp", "apna dal",
@@ -75,6 +83,9 @@ POLITICAL_EN = [
     "elections", "poll", "polls", "ticket", "candidate", "councillor",
     "councilor", "mayor", "politics", "political", "rally", "manifesto",
     "lok sabha", "assembly", "rajya sabha", "mlc", "sir", "voter", "voters",
+    "roadshow", "road show", "padyatra", "campaign", "booth", "bypoll", "by-election",
+    "defection", "alliance", "opposition", "keshav maurya", "rajbhar", "sanjay nishad",
+    "anupriya patel", "shivpal", "chandrashekhar azad", "amit shah", "owaisi",
 ]
 
 # Breaking ke liye "badi" khabar ke shabd (niyukti, dal-badal, istifa, viral, aadi)
@@ -142,13 +153,9 @@ def is_real_news(title):
 def clean_title(title):
     t = re.sub(r"^[A-Za-z ]{3,25} News\s*[:\-]\s*", "", title).strip()
     t = re.sub(r"\s*(\.\.\.|…)\s*$", "", t)
-    # 'Headline: sub-headline...' -> sirf headline (agar woh khud poori ho)
-    if ":" in t:
-        head = t.split(":")[0].strip()
-        if len(head.split()) >= 5:
-            t = head
-    if len(t) > 140:
-        t = t[:140].rsplit(" ", 1)[0] + "…"
+    t = re.sub(r"[;,:\-–]\s*$", "", t).strip()
+    if len(t) > 220:
+        t = t[:220].rsplit(" ", 1)[0] + "…"
     return t
 
 
@@ -619,10 +626,35 @@ def card_data(c):
         "src": src_hi(src) + (f" +{len(c['sources'])-1}" if len(c["sources"]) > 1 else ""),
         "src_plain": src_hi(src),
         "title": clean_title(c["title"]), "ago": ago(c["pub"]),
-        "img": cards.og_image(url), "dot": m["dot"], "cat": m["cat"],
+        "img": None, "desc": "", "dot": m["dot"], "cat": m["cat"],
         "switch": party_switch(c["title"]) and "{} → {}".format(*[x or "?" for x in party_switch(c["title"])]),
         "seat": ", ".join(x.split(" (")[0] for x in c["seats"]), "url": url,
-    }
+    } | dict(zip(("img", "desc"), cards.page_meta(url, clean_title(c["title"]))))
+
+
+def caption_for(dname, items, breaking=False):
+    """Photo ke neeche poori khabar, padhne layak (Telegram caption 1024 akshar tak)."""
+    head = ("🚨 <b>ब्रेकिंग · " if breaking else "📍 <b>") + f"{esc(dname)}</b>" + \
+           ("" if breaking else f" · {khabar(len(items))}")
+    budget = 1000 - len(head) - 40
+    per = max(120, budget // max(1, len(items)))
+    blocks = []
+    for i, it in enumerate(items, 1):
+        num = "" if len(items) == 1 else f"{i}. "
+        b = f"{num}<b>{esc(it['title'])}</b>"
+        room = per - len(it["title"]) - 12
+        if it.get("desc") and room > 40:
+            d = it["desc"] if len(it["desc"]) <= room else it["desc"][:room].rsplit(" ", 1)[0] + "…"
+            b += f"\n{esc(d)}"
+        blocks.append(b)
+    cap = head + "\n\n" + "\n\n".join(blocks) + "\n\n👇 पूरी खबर: नीचे बटन दबाएं"
+    while len(cap) > 1024 and blocks:  # suraksha
+        blocks = [re.sub(r"\n[^\n]*$", "", b) if "\n" in b else b for b in blocks]
+        cap = head + "\n\n" + "\n\n".join(blocks) + "\n\n👇 पूरी खबर: नीचे बटन दबाएं"
+        if all("\n" not in b for b in blocks):
+            cap = cap[:1020] + "…"
+            break
+    return cap
 
 
 def buttons_for(items):
@@ -676,7 +708,7 @@ def run_digest():
             for d in order:
                 items = [card_data(c) for c in by_d[d]]
                 png = cards.render(cards.district_html(DISTRICTS[d]["hi"][0], date_str, items))
-                send_photo(png, caption=f"📍 <b>{esc(DISTRICTS[d]['hi'][0])}</b> · {khabar(len(items))}\n👇 पूरी खबर पढ़ने के लिए बटन दबाएं",
+                send_photo(png, caption=caption_for(DISTRICTS[d]["hi"][0], items),
                            buttons=buttons_for(items), silent=True)
             cards.close()
         except Exception as e:  # tasveer na bane to text wala design
@@ -754,7 +786,7 @@ def run_breaking():
                 it = card_data(c)
                 png = cards.render(cards.district_html(DISTRICTS[c["district"]]["hi"][0],
                                                        hi_date(NOW.astimezone(IST)), [it], breaking=True))
-                send_photo(png, caption=f"🚨 <b>ब्रेकिंग · {esc(DISTRICTS[c['district']]['hi'][0])}</b>\n{esc(it['title'])}",
+                send_photo(png, caption=caption_for(DISTRICTS[c["district"]]["hi"][0], [it], breaking=True),
                            buttons=buttons_for([it]), silent=False)
             except Exception as e:
                 print(f"[warn] breaking card fail: {e}", file=sys.stderr)
