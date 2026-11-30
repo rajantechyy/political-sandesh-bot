@@ -733,7 +733,8 @@ def run_digest():
     last = datetime.fromisoformat(st["last_digest"]) if st["last_digest"] else None
     since = last if last and NOW - last < timedelta(hours=16) else NOW - timedelta(hours=13)
     since -= timedelta(minutes=30)  # thoda overlap, duplicate state se rukega
-    clusters = [c for c in collect("digest", since) if c["id"] not in st["digest_seen"]]
+    all_found = collect("digest", since)
+    clusters = [c for c in all_found if c["id"] not in st["digest_seen"]]
 
     now_ist = NOW.astimezone(IST)
     when = "सुबह" if now_ist.hour < 14 else "शाम"
@@ -815,7 +816,7 @@ def run_digest():
         st["digest_seen"][c["id"]] = NOW.isoformat()
     st["last_digest"] = NOW.isoformat()
     try:
-        app_add(st, clusters)
+        app_add(st, all_found)  # app mein sab khabrein, chahe Telegram par pehle ja chuki hon
     except Exception as e:
         print(f"[warn] app data: {e}", file=sys.stderr)
     save_state(st)
