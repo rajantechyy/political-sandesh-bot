@@ -116,8 +116,40 @@ RX_POL_HI, RX_POL_EN = hi_regex(POLITICAL_HI), en_regex(POLITICAL_EN)
 RX_BIG_HI, RX_BIG_EN = hi_regex(BIG_HI), en_regex(BIG_EN)
 
 
+# Sarkari yojnaon ke naam (inmein 'मुख्यमंत्री/प्रधानमंत्री' aata hai par khabar rajneetik nahi hoti)
+SCHEMES = re.compile(r"(मुख्यमंत्री|प्रधानमंत्री|सीएम)\s*(सामूहिक विवाह|आवास|कन्या सुमंगला|युवा|किसान|आरोग्य|स्वनिधि|जन आरोग्य|ग्रामीण सड़क|सड़क|उद्यमी|अभ्युदय|डैशबोर्ड|हेल्पलाइन|फेलोशिप|पेंशन|राहत कोष|योजना)")
+
+
 def is_political(t):
+    t = SCHEMES.sub(" ", t)
     return bool(RX_POL_HI.search(t) or RX_POL_EN.search(t))
+
+
+# 'बांसी विधानसभा चुनाव 2027' jaise profile/explainer page, khabar nahi
+GENERIC = re.compile(
+    r"(विधानसभा|सीट|assembly|constituency|election)\s*(चुनाव|सीट|election|result|results)?\s*(20\d\d)?\s*$"
+    r"|चुनाव परिणाम|election result|विधानसभा सीट का|कौन जीता|who won|candidate list|प्रत्याशियों की सूची|पूरी जानकारी|जानें सबकुछ",
+    re.IGNORECASE)
+
+
+def is_real_news(title):
+    words = title.split()
+    if len(words) < 6:
+        return False
+    return not GENERIC.search(title)
+
+
+def clean_title(title):
+    t = re.sub(r"^[A-Za-z ]{3,25} News\s*[:\-]\s*", "", title).strip()
+    t = re.sub(r"\s*(\.\.\.|…)\s*$", "", t)
+    # 'Headline: sub-headline...' -> sirf headline (agar woh khud poori ho)
+    if ":" in t:
+        head = t.split(":")[0].strip()
+        if len(head.split()) >= 5:
+            t = head
+    if len(t) > 140:
+        t = t[:140].rsplit(" ", 1)[0] + "…"
+    return t
 
 
 def is_big(t):
@@ -205,7 +237,8 @@ def norm_key(title):
 
 
 def tokens(title):
-    return set(w for w in norm_key(title).split() if len(w) > 2)
+    words = norm_key(re.sub(r"\S*(\.\.\.|…)\s*$", "", title)).split()
+    return set(w for w in words if len(w) > 2)
 
 
 def build_queries(mode):
@@ -237,7 +270,7 @@ def collect(mode, since):
             continue
         if not trusted(it["source"]):
             continue
-        if not is_political(it["title"]):
+        if not is_political(it["title"]) or not is_real_news(it["title"]):
             continue
         dname, seats = locate(it["title"], it["hint"])
         if not dname:
@@ -245,10 +278,12 @@ def collect(mode, since):
         tk = tokens(it["title"])
         home = None
         for c in clusters:
+            if c["district"] != dname:
+                continue
             inter = len(tk & c["tokens"])
             union = len(tk | c["tokens"]) or 1
             small = min(len(tk), len(c["tokens"])) or 1
-            if norm_key(it["title"]) == c["key"] or inter / union >= 0.5 or inter / small >= 0.75:
+            if norm_key(it["title"]) == c["key"] or inter / union >= 0.45 or inter / small >= 0.6:
                 home = c
                 break
         if home:
@@ -313,7 +348,7 @@ def tg(method, payload):
     sys.exit("Telegram par bhej nahi paaye")
 
 
-def send(text):
+def send(text, silent=False):
     if os.environ.get("DRY_RUN") == "1":
         print("=" * 60 + "\n" + text + "\n")
         return
@@ -331,25 +366,287 @@ def send(text):
         chunks.append(cur)
     for ch in chunks:
         tg("sendMessage", {"chat_id": chat, "text": ch, "parse_mode": "HTML",
-                           "disable_web_page_preview": "true"})
+                           "disable_web_page_preview": "true",
+                           "disable_notification": "true" if silent else "false"})
         time.sleep(1)
+
+
+def send_card(text, url, silent=True):
+    """Ek khabar ka message. Telegram article ki photo + preview chhote dabbe mein daayein dikhata hai."""
+    if os.environ.get("DRY_RUN") == "1":
+        print("-" * 40 + f"\n[preview: {url}] silent={silent}\n" + text + "\n")
+        return
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+    opts = {"url": url, "prefer_small_media": True, "show_above_text": False}
+    tg("sendMessage", {"chat_id": chat, "text": text, "parse_mode": "HTML",
+                       "link_preview_options": json.dumps(opts),
+                       "disable_notification": "true" if silent else "false"})
+    time.sleep(1.2)
+
+
+def send_photo(png_path, caption="", buttons=None, silent=True):
+    """Tasveer + neeche 'पूरी खबर' buttons."""
+    if os.environ.get("DRY_RUN") == "1":
+        print(f"[PHOTO {png_path}] silent={silent}\n{caption}\nbuttons={buttons}\n")
+        return
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    fields = {"chat_id": os.environ.get("TELEGRAM_CHAT_ID", ""), "caption": caption,
+              "parse_mode": "HTML", "disable_notification": "true" if silent else "false"}
+    if buttons:
+        fields["reply_markup"] = json.dumps({"inline_keyboard": [[b] for b in buttons]}, ensure_ascii=False)
+    boundary = "----psbot" + hashlib.sha1(png_path.encode()).hexdigest()[:12]
+    body = b""
+    for k, v in fields.items():
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").encode()
+    with open(png_path, "rb") as f:
+        img = f.read()
+    body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"card.png\"\r\n"
+             f"Content-Type: image/png\r\n\r\n").encode() + img + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                r.read()
+            break
+        except urllib.error.HTTPError as e:
+            txt = e.read().decode(errors="ignore")
+            if e.code == 429:
+                time.sleep(json.loads(txt).get("parameters", {}).get("retry_after", 5) + 1)
+                continue
+            raise RuntimeError(f"sendPhoto {e.code}: {txt}")
+    time.sleep(1.2)
+
+
+# Google News ka link asli akhbar ke link mein badalna (taaki photo aur sahi page khule)
+_DECODER = None
+
+
+def real_url(gurl):
+    global _DECODER
+    if "news.google.com" not in gurl or os.environ.get("DRY_RUN") == "1":
+        return gurl
+    if _DECODER is None:
+        try:
+            from googlenewsdecoder import gnewsdecoder
+        except ImportError:
+            try:
+                import subprocess
+                subprocess.run([sys.executable, "-m", "pip", "install", "-q", "googlenewsdecoder"],
+                               check=True, timeout=180)
+                from googlenewsdecoder import gnewsdecoder
+            except Exception as e:
+                print(f"[warn] decoder nahi mila: {e}", file=sys.stderr)
+                gnewsdecoder = False
+        _DECODER = gnewsdecoder
+    if not _DECODER:
+        return gurl
+    try:
+        r = _DECODER(gurl, interval=1)
+        if r and r.get("status") and r.get("decoded_url"):
+            return r["decoded_url"]
+    except Exception as e:
+        print(f"[warn] decode fail: {e}", file=sys.stderr)
+    return gurl
+
+
+def ago(dt):
+    mins = max(1, int((NOW - dt).total_seconds() // 60))
+    if mins < 60:
+        return f"{mins} मिनट पहले"
+    hrs = mins // 60
+    if hrs < 24:
+        return f"{hrs} घंटे पहले" if hrs > 1 else "1 घंटा पहले"
+    return f"{hrs // 24} दिन पहले"
 
 
 def esc(s):
     return html.escape(s, quote=False)
 
 
-def fmt_item(c, with_district=False):
-    clean = re.sub(r"^[A-Za-z ]{3,25} News\s*[:\-]\s*", "", c["title"])
-    title = esc(clean)
-    seat = f"  🏛️ {esc(', '.join(c['seats']))}" if c["seats"] else ""
-    dist = f"📍 {esc(DISTRICTS[c['district']]['hi'][0])}  " if with_district else ""
-    srcs = ", ".join(f'<a href="{html.escape(l, quote=True)}">{esc(s)}</a>' for s, l in c["sources"][:3])
-    t = c["pub"].astimezone(IST).strftime("%d %b, %I:%M %p")
-    return f"• {dist}<b>{title}</b>{seat}\n   — {srcs} · {t}"
+# ---------------------------------------------------------------- card format
+PARTIES = [
+    ("भाजपा", r"भाजपा|बीजेपी|\bBJP\b"), ("सपा", r"(?<![\u0900-\u097F])सपा(?![\u0900-\u097F])|समाजवादी|\bSP\b|Samajwadi"),
+    ("बसपा", r"बसपा|\bBSP\b"), ("कांग्रेस", r"कांग्रेस|Congress"), ("सुभासपा", r"सुभासपा|\bSBSP\b"),
+    ("निषाद पार्टी", r"निषाद पार्टी|Nishad Party"), ("अपना दल", r"अपना दल|Apna Dal"),
+    ("आसपा", r"आजाद समाज पार्टी|आसपा|भीम आर्मी"), ("AIMIM", r"एआईएमआईएम|ओवैसी|AIMIM"),
+]
+CATEGORIES = [  # (label, keywords) - pehla match jeetega
+    ("🔄 दल-बदल", r"में शामिल|का दामन|पार्टी छोड़|छोड़कर|छोड़ी|ज्वाइन|\bjoins?\b|\bquits?\b"),
+    ("❌ इस्तीफा / कार्रवाई", r"इस्तीफ|निलंबित|निष्कासित|बर्खास्त|पार्टी से निकाल|resign|suspend|expel"),
+    ("🪑 नियुक्ति", r"नियुक्त|मनोनीत|बनाए गए|बनाया गया|जिलाध्यक्ष बने|अध्यक्ष बने|मंत्री बने|appointed|nominated"),
+    ("🎟️ टिकट / चुनाव", r"टिकट|प्रत्याशी|उम्मीदवार|चुनाव|मतदाता|मतदान|एसआईआर|बूथ|नामांकन|election|poll|ticket|voter"),
+    ("📱 सोशल मीडिया", r"वायरल|सोशल मीडिया|पोस्ट|वीडियो|viral"),
+    ("✊ धरना / विरोध", r"धरना|प्रदर्शन|घेराव|ज्ञापन|विरोध|हंगामा|बवाल|protest"),
+    ("🗣️ बयान / हमला", r"बोले|कहा|हमला|निशाना|तंज|आरोप|पलटवार|बयान|slams|attacks|says"),
+    ("🚗 दौरा / कार्यक्रम", r"दौरा|पहुंचे|सम्मेलन|जनसभा|रैली|बैठक|चौपाल|लोकार्पण|शिलान्यास|उद्घाटन|शुभारंभ|सुनीं|visit|rally"),
+]
+HI_MONTHS = ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त",
+             "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"]
 
 
-# ---------------------------------------------------------------- modes
+def hi_date(dt, with_time=False):
+    s = f"{dt.day} {HI_MONTHS[dt.month-1]} {dt.year}"
+    if with_time:
+        h = dt.hour % 12 or 12
+        s += f", {h}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+    return s
+
+
+def category(t):
+    for label, rx in CATEGORIES:
+        if re.search(rx, t, re.IGNORECASE):
+            return label
+    return "🏛️ राजनीति"
+
+
+def parties_in(t):
+    return [name for name, rx in PARTIES if re.search(rx, t)]
+
+
+def party_switch(t):
+    """'भाजपा छोड़कर ... सपा में शामिल' -> ('भाजपा', 'सपा')"""
+    frm = to = None
+    for name, rx in PARTIES:
+        if re.search(f"(?:{rx})\\s*(?:को\\s*)?(?:छोड़|से इस्तीफ)", t):
+            frm = name
+        if re.search(f"(?:{rx})\\s*(?:में शामिल|का दामन|ज्वाइन|की सदस्यता)", t):
+            to = name
+    return (frm, to) if to else None
+
+
+def importance(c):
+    if len(c["sources"]) >= 3 or (is_big(c["title"]) and len(c["sources"]) >= 2):
+        return "🔴 बड़ी खबर"
+    if is_big(c["title"]) or len(c["sources"]) == 2:
+        return "🟠 अहम"
+    return "🟢 सामान्य"
+
+
+# ================================================================ DESIGN
+# Brief ka design yahan chuniye:  "google"  |  "saaf"  |  "akhbar"  |  "card"
+STYLE = "google"
+MAX_PER_DISTRICT = 4   # har zile mein zyada se zyada kitni khabrein
+
+SRC_HI = {
+    "amar ujala": "अमर उजाला", "dainik jagran": "दैनिक जागरण", "jagran": "दैनिक जागरण",
+    "live hindustan": "हिन्दुस्तान", "hindustan times": "हिंदुस्तान टाइम्स", "hindustan": "हिन्दुस्तान",
+    "dainik bhaskar": "दैनिक भास्कर", "navbharat times": "नवभारत टाइम्स", "aaj tak": "आज तक",
+    "aajtak": "आज तक", "abp": "एबीपी न्यूज़", "patrika": "पत्रिका", "etv bharat": "ईटीवी भारत",
+    "news18": "न्यूज़18", "zee news": "ज़ी न्यूज़", "india tv": "इंडिया टीवी", "tv9": "टीवी9",
+    "jansatta": "जनसत्ता", "up tak": "यूपी तक", "uptak": "यूपी तक", "ndtv": "एनडीटीवी",
+    "times of india": "टाइम्स ऑफ इंडिया", "dynamite news": "डाइनामाइट न्यूज़",
+}
+
+
+def src_hi(name):
+    n = name.lower()
+    for k, v in SRC_HI.items():
+        if k in n:
+            return v
+    return name
+
+
+def dot(c):
+    imp = importance(c)
+    return "🔴" if imp.startswith("🔴") else "🟠" if imp.startswith("🟠") else "⚪"
+
+
+def meta(c):
+    """Ek khabar ki saari jaankari, saaf roop mein."""
+    t = c["title"]
+    sw = party_switch(t)
+    src, link = c["sources"][0]
+    more = f" +{len(c['sources'])-1}" if len(c["sources"]) > 1 else ""
+    return {
+        "dot": dot(c),
+        "cat": category(t).split(" ", 1)[1],  # emoji hata kar
+        "title": esc(clean_title(t)),
+        "switch": f"{esc(sw[0] or '?')} → {esc(sw[1])}" if sw else "",
+        "seat": esc(", ".join(x.split(" (")[0] for x in c["seats"])),
+        "src": f'<a href="{html.escape(link, quote=True)}">{esc(src_hi(src))}{more} ↗</a>',
+        "time": c["pub"].astimezone(IST).strftime("%I:%M %p").lstrip("0"),
+        "district": esc(DISTRICTS[c["district"]]["hi"][0]),
+    }
+
+
+def item_saaf(c):
+    m = meta(c)
+    sub = [x for x in (m["switch"], f"सीट: {m['seat']}" if m["seat"] else "", m["src"]) if x]
+    return f"{m['dot']} <b>{m['title']}</b>\n      {' · '.join(sub)}"
+
+
+def item_card(c):
+    m = meta(c)
+    top = f"┌ {m['dot']} {m['cat']}" + (f" · सीट: {m['seat']}" if m["seat"] else "")
+    body = [f"│ <b>{m['title']}</b>"]
+    if m["switch"]:
+        body.append(f"│ {m['switch']}")
+    return "\n".join([top] + body + [f"└ {m['src']} · {m['time']}"])
+
+
+def item_akhbar(c, with_district=False):
+    m = meta(c)
+    seat = f" ({m['seat']})" if m["seat"] else ""
+    pre = f"<b>{m['district']}:</b> " if with_district else ""
+    return f"{pre}{m['title']}{seat} {m['src']}"
+
+
+def google_card(c, breaking=False):
+    """Google News jaisa: akhbar ka naam, headline (link), chhoti jaankari, kitni der pehle."""
+    m = meta(c)
+    src, glink = c["sources"][0]
+    url = real_url(glink)
+    more = f" +{len(c['sources'])-1}" if len(c["sources"]) > 1 else ""
+    top = f"📰 <b>{esc(src_hi(src))}</b>{more}  ·  📍 {m['district']}"
+    if breaking:
+        top = "🚨 <b>ब्रेकिंग</b>  ·  " + top
+    tags = [x for x in (f"{m['dot']} {m['cat']}", m["switch"], f"सीट: {m['seat']}" if m["seat"] else "") if x]
+    text = (f"{top}\n\n"
+            f'<a href="{html.escape(url, quote=True)}"><b>{m["title"]}</b></a>\n\n'
+            f"{' · '.join(tags)}\n"
+            f"🕐 {ago(c['pub'])}")
+    return text, url
+
+
+def card_data(c):
+    """Image card ke liye ek khabar: asli link, photo, tags."""
+    m = meta(c)
+    src, glink = c["sources"][0]
+    url = real_url(glink)
+    import cards
+    return {
+        "src": src_hi(src) + (f" +{len(c['sources'])-1}" if len(c["sources"]) > 1 else ""),
+        "src_plain": src_hi(src),
+        "title": clean_title(c["title"]), "ago": ago(c["pub"]),
+        "img": cards.og_image(url), "dot": m["dot"], "cat": m["cat"],
+        "switch": party_switch(c["title"]) and "{} → {}".format(*[x or "?" for x in party_switch(c["title"])]),
+        "seat": ", ".join(x.split(" (")[0] for x in c["seats"]), "url": url,
+    }
+
+
+def buttons_for(items):
+    out = []
+    for i, it in enumerate(items, 1):
+        short = it["title"] if len(it["title"]) <= 34 else it["title"][:33].rsplit(" ", 1)[0] + "…"
+        out.append({"text": f"{i}. {it['src_plain']} · {short}", "url": it["url"]})
+    return out
+
+
+def fmt_item(c, n=None):  # breaking ke liye
+    if STYLE == "card":
+        return item_card(c)
+    return item_saaf(c)
+
+
+def score(c):
+    return (len(c["sources"]) * 2 + (2 if is_big(c["title"]) else 0) + (1 if c["seats"] else 0), c["pub"])
+
+
+def khabar(n):
+    return f"{n} खबर" if n == 1 else f"{n} खबरें"
+
+
 def run_digest():
     st = load_state()
     last = datetime.fromisoformat(st["last_digest"]) if st["last_digest"] else None
@@ -358,39 +655,86 @@ def run_digest():
     clusters = [c for c in collect("digest", since) if c["id"] not in st["digest_seen"]]
 
     now_ist = NOW.astimezone(IST)
-    label = "☀️ Subah ka Brief" if now_ist.hour < 14 else "🌙 Shaam ka Brief"
-    head = (f"🗳️ <b>Political Sandesh Gorakhpur – {label}</b>\n"
-            f"📅 {now_ist.strftime('%d %b %Y, %I:%M %p')} | 10 zile · 62 seatein\n")
+    when = "सुबह" if now_ist.hour < 14 else "शाम"
+    by_d = {}
+    for c in clusters:
+        by_d.setdefault(c["district"], []).append(c)
+    for d in by_d:
+        by_d[d] = sorted(by_d[d], key=score, reverse=True)[:MAX_PER_DISTRICT]
+    shown = [c for d in by_d.values() for c in d]
+    quiet = [DISTRICTS[d]["hi"][0] for d in DISTRICTS if d not in by_d]
+    order = [d for d in DISTRICTS if d in by_d]
 
-    if not clusters:
-        send(head + "\nPichhle brief ke baad zone mein koi khaas rajneetik khabar nahi aayi.")
-    else:
-        by_d = {}
-        for c in clusters:
-            by_d.setdefault(c["district"], []).append(c)
-        # sabse zyada sources wali khabrein = top
-        top = sorted(clusters, key=lambda c: (len(c["sources"]), c["pub"]), reverse=True)[:3]
-        lines = [head, "🔥 <b>Top khabrein</b>"]
-        lines += [fmt_item(c, with_district=True) for c in top]
-        top_ids = {c["id"] for c in top}
-        for dname in sorted(by_d, key=lambda d: -len(by_d[d])):
-            rest = [c for c in sorted(by_d[dname], key=lambda c: c["pub"], reverse=True)
-                    if c["id"] not in top_ids][:10]
-            if not rest:
-                continue
-            lines.append(f"\n📍 <b>{esc(DISTRICTS[dname]['hi'][0])} ({esc(dname)})</b>")
-            lines += [fmt_item(c) for c in rest]
-        quiet = [DISTRICTS[d]["hi"][0] for d in DISTRICTS if d not in by_d]
+    if STYLE == "google":
+        try:
+            import cards
+            date_str = f"{hi_date(now_ist)} · {when}"
+            hdr = cards.header_html(f"{when} का ब्रीफ", hi_date(now_ist), len(shown),
+                                    [(DISTRICTS[d]["hi"][0], len(by_d[d])) for d in order], quiet)
+            send_photo(cards.render(hdr), caption=f"🗳️ <b>पॉलिटिकल संदेश · गोरखपुर ज़ोन</b>\n{date_str} · {khabar(len(shown))}",
+                       silent=False)
+            for d in order:
+                items = [card_data(c) for c in by_d[d]]
+                png = cards.render(cards.district_html(DISTRICTS[d]["hi"][0], date_str, items))
+                send_photo(png, caption=f"📍 <b>{esc(DISTRICTS[d]['hi'][0])}</b> · {khabar(len(items))}\n👇 पूरी खबर पढ़ने के लिए बटन दबाएं",
+                           buttons=buttons_for(items), silent=True)
+            cards.close()
+        except Exception as e:  # tasveer na bane to text wala design
+            print(f"[warn] image card fail, text bhej rahe: {e}", file=sys.stderr)
+            for d in order:
+                send(f"📍 <b>{esc(DISTRICTS[d]['hi'][0])}</b> · {khabar(len(by_d[d]))}\n\n" +
+                     "\n\n".join(item_saaf(c) for c in by_d[d]), silent=True)
+
+    elif STYLE == "akhbar":
+        top = sorted(shown, key=score, reverse=True)[:3]
+        L = ["━━━━━━━━━━━━━━━━━━",
+             "   🗳️ <b>पॉलिटिकल संदेश</b>",
+             f"   गोरखपुर ज़ोन · {hi_date(now_ist)} · {when}",
+             "━━━━━━━━━━━━━━━━━━"]
+        if not shown:
+            L.append("\nआज ज़ोन में कोई खास राजनीतिक खबर नहीं।")
+        else:
+            L.append("\n<b>आज की बड़ी खबरें</b>")
+            L += [f"{i}. {item_akhbar(c, True)}" for i, c in enumerate(top, 1)]
+            top_ids = {c["id"] for c in top}
+            L.append("\n────── <b>ज़िलेवार</b> ──────")
+            for d in order:
+                rest = [c for c in by_d[d] if c["id"] not in top_ids]
+                if rest:
+                    L.append(f"\n<b>{esc(DISTRICTS[d]['hi'][0])}</b>")
+                    L += [f"• {item_akhbar(c)}" for c in rest]
         if quiet:
-            lines.append(f"\n😶 Koi khaas khabar nahi: {esc(', '.join(quiet))}")
-        lines.append("\n<i>Sirf bharosemand akhbaron/channels ki khabrein. Link khol kar poori khabar padhein.</i>")
-        send("\n".join(lines))
+            L.append(f"\n<i>शांत: {esc(', '.join(quiet))}</i>")
+        send("\n".join(L))
+
+    elif STYLE == "card":
+        head = [f"🗳️ <b>पॉलिटिकल संदेश · गोरखपुर ज़ोन</b>",
+                f"{hi_date(now_ist)} · {when} का ब्रीफ · {khabar(len(shown))}"]
+        if quiet:
+            head.append(f"\n<i>शांत: {esc(', '.join(quiet))}</i>")
+        send("\n".join(head))
+        for d in order:
+            msg = f"📍 <b>{esc(DISTRICTS[d]['hi'][0])}</b> · {khabar(len(by_d[d]))}\n\n"
+            msg += "\n\n".join(item_card(c) for c in by_d[d])
+            send(msg)
+
+    else:  # saaf
+        L = [f"🗳️ <b>पॉलिटिकल संदेश · गोरखपुर ज़ोन</b>",
+             f"{hi_date(now_ist)} · {when} · {khabar(len(shown))}"]
+        if not shown:
+            L.append("\nआज ज़ोन में कोई खास राजनीतिक खबर नहीं।")
+        for d in order:
+            L.append(f"\n▍<b>{esc(DISTRICTS[d]['hi'][0])}</b>\n")
+            L.append("\n\n".join(item_saaf(c) for c in by_d[d]))
+        if quiet and shown:
+            L.append(f"\n— <i>शांत: {esc(', '.join(quiet))}</i>")
+        send("\n".join(L))
 
     for c in clusters:
         st["digest_seen"][c["id"]] = NOW.isoformat()
     st["last_digest"] = NOW.isoformat()
     save_state(st)
-    print(f"digest: {len(clusters)} khabrein")
+    print(f"digest: {len(shown)} khabrein")
 
 
 def run_breaking():
@@ -404,16 +748,28 @@ def run_breaking():
             picks.append(c)
     picks = sorted(picks, key=lambda c: c["pub"], reverse=True)[:5]
     for c in picks:
-        send(f"🚨 <b>BREAKING | {esc(DISTRICTS[c['district']]['hi'][0])}</b>\n\n" + fmt_item(c))
+        if STYLE == "google":
+            try:
+                import cards
+                it = card_data(c)
+                png = cards.render(cards.district_html(DISTRICTS[c["district"]]["hi"][0],
+                                                       hi_date(NOW.astimezone(IST)), [it], breaking=True))
+                send_photo(png, caption=f"🚨 <b>ब्रेकिंग · {esc(DISTRICTS[c['district']]['hi'][0])}</b>\n{esc(it['title'])}",
+                           buttons=buttons_for([it]), silent=False)
+            except Exception as e:
+                print(f"[warn] breaking card fail: {e}", file=sys.stderr)
+                text, url = google_card(c, breaking=True)
+                send_card(text, url, silent=False)
+        else:
+            send(f"🚨 <b>ब्रेकिंग · {esc(DISTRICTS[c['district']]['hi'][0])}</b>\n\n" + fmt_item(c))
         st["breaking_seen"][c["id"]] = NOW.isoformat()
-    # jo dikh gayi par badi nahi thi, unhe bhi yaad rakho taaki baar-baar na jaanchein
     save_state(st)
     print(f"breaking: {len(picks)} alert")
 
 
 def run_test():
-    send("✅ <b>Political Sandesh Gorakhpur</b> bot jud gaya hai.\n"
-         "Subah 7:30 aur shaam 6:30 baje brief aayega, aur badi rajneetik khabar par turant 🚨 BREAKING.")
+    send("✅ <b>पॉलिटिकल संदेश · गोरखपुर ज़ोन</b> बॉट जुड़ गया है।\n"
+         "सुबह 7:30 और शाम 6:30 बजे ब्रीफ आएगा, और बड़ी राजनीतिक खबर पर तुरंत 🚨 ब्रेकिंग।")
 
 
 def run_chatid():
