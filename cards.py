@@ -106,6 +106,97 @@ def page_meta(url, title=""):
     return img, desc
 
 
+_HI_SITES = ("अमर उजाला", "दैनिक जागरण", "जागरण", "हिन्दुस्तान", "हिंदुस्तान", "लाइव हिन्दुस्तान",
+             "नवभारत टाइम्स", "दैनिक भास्कर", "भास्कर", "पत्रिका", "आज तक", "एबीपी", "न्यूज़18", "ज़ी न्यूज़")
+# Aakhir ka " | Azamgarh News - Dainik Bhaskar" jaisa hissa (angrezi akshar ya akhbar ka naam)
+_SUFFIX = re.compile(r"\s*[|\-–—]\s*([^|\-–—]{2,45})$")
+_PREFIX = re.compile(r"^[A-Za-z ]{3,25} News\s*[:\-]\s*")
+
+
+def _norm(s):
+    return re.sub(r"[^\w\u0900-\u097F]+", "", _PREFIX.sub("", (s or "")).lower())
+
+
+def _strip_site(t):
+    for _ in range(3):
+        m = _SUFFIX.search(t)
+        if not m:
+            break
+        seg = m.group(1).strip()
+        if re.search(r"[\u0900-\u097F]", seg) and not any(x in seg for x in _HI_SITES):
+            break  # Hindi hissa = headline ka hi hissa, mat kaato
+        t = t[:m.start()].rstrip()
+    return t
+
+
+def _full_title(raw, short):
+    """Akhbar ke page se poori headline. Sirf tab jab woh Google wali headline se hi shuru ho."""
+    title_tag = re.search(r"<title[^>]*>(.*?)</title>", raw, re.S | re.I)
+    head = _norm(short)[:25]
+    if not head:
+        return ""
+    for cand in (_meta(raw, ["og:title", "twitter:title"]), html.unescape(title_tag.group(1)) if title_tag else ""):
+        cand = re.sub(r"\s+", " ", cand or "").strip()
+        if not cand:
+            continue
+        c = _strip_site(cand)
+        if _norm(c).startswith(head) and len(_norm(c)) >= len(_norm(short)):
+            return _PREFIX.sub("", c).strip()
+    return ""
+
+
+_DATE_KEYS = ["article:published_time", "og:article:published_time", "article:modified_time",
+              "publish-date", "pubdate", "publishdate", "date"]
+
+
+def _published(raw):
+    """Khabar asal mein kab chhapi (page ke andar likhi tareekh). datetime ya None."""
+    from datetime import datetime, timezone
+    vals = [_meta(raw, [k]) for k in _DATE_KEYS[:2] + _DATE_KEYS[3:]]
+    vals += re.findall(r'"datePublished"\s*:\s*"([^"]+)"', raw)[:3]
+    vals += re.findall(r'itemprop=["\']datePublished["\'][^>]*content=["\']([^"\']+)', raw)[:2]
+    for v in vals:
+        v = (v or "").strip()
+        if not v:
+            continue
+        try:
+            dt = datetime.fromisoformat(v.replace("Z", "+00:00").replace(" ", "T", 1))
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            from datetime import timedelta
+            dt = dt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))  # Bharat ka samay maano
+        return dt.astimezone(timezone.utc)
+    return None
+
+
+def page_info(url, title=""):
+    """page_meta jaisa, saath mein poori headline aur asli chhapne ki tareekh.
+    -> dict(img, desc, full_title, published)"""
+    out = {"img": None, "desc": "", "full_title": "", "published": None}
+    if not url or "news.google.com" in url:
+        return out
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "hi,en;q=0.8"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            raw = r.read(600_000).decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"[warn] page nahi khula: {url[:70]} :: {e}", file=sys.stderr)
+        return out
+    img = _meta(raw, ["og:image:secure_url", "og:image", "twitter:image"])
+    if img.startswith("//"):
+        img = "https:" + img
+    out["img"] = img if img.startswith("http") else None
+    out["full_title"] = _full_title(raw, title)
+    desc = re.sub(r"\s+", " ", _meta(raw, ["og:description", "description", "twitter:description"])).strip()
+    t = out["full_title"] or title
+    if desc and t and (desc[:40] == t[:40] or len(desc) < 25):
+        desc = ""
+    out["desc"] = desc
+    out["published"] = _published(raw)
+    return out
+
+
 def og_image(url):
     return page_meta(url)[0]
 

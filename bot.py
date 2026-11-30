@@ -152,7 +152,13 @@ def is_real_news(title):
 
 def clean_title(title):
     t = re.sub(r"^[A-Za-z ]{3,25} News\s*[:\-]\s*", "", title).strip()
-    t = re.sub(r"\s*(\.\.\.|…)\s*$", "", t)
+    if re.search(r"(\.\.\.|…)\s*$", t):
+        # Google ne headline kaati hai: aakhri adhoora shabd hata kar "…" lagao
+        t = re.sub(r"\s*(\.\.\.|…)\s*$", "", t)
+        if " " in t:
+            t = t.rsplit(" ", 1)[0]
+        t = re.sub(r"[;,:\-–]\s*$", "", t).strip() + "…"
+        return t
     t = re.sub(r"[;,:\-–]\s*$", "", t).strip()
     if len(t) > 220:
         t = t[:220].rsplit(" ", 1)[0] + "…"
@@ -635,14 +641,38 @@ def _card_data(c):
     src, glink = c["sources"][0]
     url = real_url(glink)
     import cards
+    short = re.sub(r"\s*(\.\.\.|…)\s*$", "", c["title"]).strip()
+    info = cards.page_info(url, short)
+    title = clean_title(c["title"])
+    full = (info.get("full_title") or "").strip()
+    if full and len(full) >= len(title.rstrip("…")):
+        title = clean_title(full) if len(full) <= 220 else full[:220].rsplit(" ", 1)[0] + "…"
+    pub = c["pub"]
+    real = info.get("published")
+    if real and real < pub:  # akhbar ki asli tareekh Google se purani ho to wahi sahi
+        pub = real
+    c["real_pub"] = real
     return {
         "src": src_hi(src) + (f" +{len(c['sources'])-1}" if len(c["sources"]) > 1 else ""),
         "src_plain": src_hi(src),
-        "title": clean_title(c["title"]), "ago": ago(c["pub"]),
-        "img": None, "desc": "", "dot": m["dot"], "cat": m["cat"],
+        "title": title, "ago": ago(pub), "published": real,
+        "img": info.get("img"), "desc": info.get("desc", ""), "dot": m["dot"], "cat": m["cat"],
         "switch": party_switch(c["title"]) and "{} → {}".format(*[x or "?" for x in party_switch(c["title"])]),
         "seat": ", ".join(x.split(" (")[0] for x in c["seats"]), "url": url,
-    } | dict(zip(("img", "desc"), cards.page_meta(url, clean_title(c["title"]))))
+    }
+
+
+# Kitni purani khabar nahi bhejni (akhbar ke page par likhi asli tareekh se)
+FRESH_HOURS_DIGEST = 24
+FRESH_HOURS_BREAKING = 6
+
+
+def is_fresh(c, hours):
+    """Page par likhi tareekh 'hours' se purani ho to khabar baasi hai. Tareekh na mile to Google wali maano."""
+    real = card_data(c).get("published")
+    if real is None:
+        return True
+    return real >= NOW - timedelta(hours=hours)
 
 
 # ---------------------------------------------------------------- web app data
@@ -685,10 +715,19 @@ def app_add(st, clusters):
     st["updated"] = NOW.isoformat()
 
 
-def caption_for(dname, items, breaking=False):
-    """Photo ke neeche poori khabar, padhne layak (Telegram caption 1024 akshar tak)."""
-    head = ("🚨 <b>ब्रेकिंग · " if breaking else "📍 <b>") + f"{esc(dname)}</b>" + \
-           ("" if breaking else f" · {khabar(len(items))}")
+CARD_MAX = 2  # ek photo mein kitni khabrein (zyada hon to photo lambi hokar dhundhli ho jaati hai)
+
+
+def caption_for(dname, items, breaking=False, part=None):
+    """Photo ke neeche poori khabar, padhne layak (Telegram caption 1024 akshar tak).
+    part = (yeh hissa, kul hisse, zile ki kul khabrein)"""
+    if breaking:
+        tail = ""
+    elif part and part[1] > 1:
+        tail = f" · {khabar(part[2])} ({part[0]}/{part[1]})"
+    else:
+        tail = f" · {khabar(len(items))}"
+    head = ("🚨 <b>ब्रेकिंग · " if breaking else "📍 <b>") + f"{esc(dname)}</b>" + tail
     budget = 1000 - len(head) - 40
     per = max(120, budget // max(1, len(items)))
     blocks = []
@@ -747,7 +786,7 @@ def share_base():
 
 
 def _share_image(png_path, out_base):
-    """WhatsApp ko halki photo chahiye: JPG, 800px chaudi, ~300KB se kam."""
+    """WhatsApp ke liye saaf photo: JPG, 1200px tak chaudi, ~450KB se kam."""
     try:
         try:
             from PIL import Image
@@ -756,12 +795,12 @@ def _share_image(png_path, out_base):
             subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=True, timeout=180)
             from PIL import Image
         im = Image.open(png_path).convert("RGB")
-        if im.width > 800:
-            im = im.resize((800, round(im.height * 800 / im.width)), Image.LANCZOS)
+        if im.width > 1200:
+            im = im.resize((1200, round(im.height * 1200 / im.width)), Image.LANCZOS)
         out = out_base + ".jpg"
-        for q in (85, 75, 65, 55):
-            im.save(out, "JPEG", quality=q, optimize=True, progressive=True)
-            if os.path.getsize(out) <= 290_000:
+        for q in (92, 88, 82, 75):  # text saaf rahe; WhatsApp ke liye ~450KB tak
+            im.save(out, "JPEG", quality=q, optimize=True, progressive=True, subsampling=0)
+            if os.path.getsize(out) <= 450_000:
                 break
         return out
     except Exception as e:
@@ -932,8 +971,24 @@ def run_digest():
     by_d = {}
     for c in clusters:
         by_d.setdefault(c["district"], []).append(c)
-    for d in by_d:
-        by_d[d] = sorted(by_d[d], key=score, reverse=True)[:MAX_PER_DISTRICT]
+    stale = []
+    for d in list(by_d):
+        keep = []
+        for c in sorted(by_d[d], key=score, reverse=True):
+            if len(keep) >= MAX_PER_DISTRICT:
+                break
+            try:
+                fresh = is_fresh(c, FRESH_HOURS_DIGEST)
+            except Exception as e:
+                print(f"[warn] tareekh check: {e}", file=sys.stderr)
+                fresh = True
+            (keep if fresh else stale).append(c)
+        if keep:
+            by_d[d] = keep
+        else:
+            del by_d[d]
+    if stale:
+        print(f"purani khabrein chhodi: {len(stale)}")
     shown = [c for d in by_d.values() for c in d]
     quiet = [DISTRICTS[d]["hi"][0] for d in DISTRICTS if d not in by_d]
     order = [d for d in DISTRICTS if d in by_d]
@@ -947,14 +1002,18 @@ def run_digest():
             send_photo(cards.render(hdr), caption=f"🗳️ <b>पॉलिटिकल संदेश · गोरखपुर ज़ोन</b>\n{date_str} · {khabar(len(shown))}",
                        silent=False)
             for d in order:
-                items = [card_data(c) for c in by_d[d]]
-                png = cards.render(cards.district_html(DISTRICTS[d]["hi"][0], date_str, items))
-                key = "d" + hashlib.sha1(f"{d}|{now_ist:%Y-%m-%d}|{when}".encode()).hexdigest()[:12]
-                surl = make_share(st, key, png, DISTRICTS[d]["hi"][0], items)
-                send_photo(png, caption=caption_for(DISTRICTS[d]["hi"][0], items),
-                           buttons=buttons_for(items) + [wa_button(DISTRICTS[d]["hi"][0], items,
-                                                                   share_url=surl)],
-                           silent=True)
+                all_items = [card_data(c) for c in by_d[d]]
+                dhi = DISTRICTS[d]["hi"][0]
+                # Ek photo mein CARD_MAX khabrein: lambi photo Telegram dabakar dhundhli kar deta hai
+                parts = [all_items[i:i + CARD_MAX] for i in range(0, len(all_items), CARD_MAX)]
+                for pi, items in enumerate(parts, 1):
+                    png = cards.render(cards.district_html(dhi, date_str, items))
+                    key = "d" + hashlib.sha1(f"{d}|{now_ist:%Y-%m-%d}|{when}|{pi}".encode()).hexdigest()[:12]
+                    surl = make_share(st, key, png, dhi, items)
+                    send_photo(png, caption=caption_for(dhi, items,
+                                                        part=(pi, len(parts), len(all_items))),
+                               buttons=buttons_for(items) + [wa_button(dhi, items, share_url=surl)],
+                               silent=True)
             cards.close()
         except Exception as e:  # tasveer na bane to text wala design
             print(f"[warn] image card fail, text bhej rahe: {e}", file=sys.stderr)
@@ -1027,7 +1086,21 @@ def run_breaking():
             continue
         if is_big(c["title"]) or len(c["sources"]) >= 3:
             picks.append(c)
-    picks = sorted(picks, key=lambda c: c["pub"], reverse=True)[:5]
+    picks = sorted(picks, key=lambda c: c["pub"], reverse=True)
+    fresh_picks = []
+    for c in picks:
+        if len(fresh_picks) >= 5:
+            break
+        try:
+            ok = is_fresh(c, FRESH_HOURS_BREAKING)
+        except Exception as e:
+            print(f"[warn] tareekh check: {e}", file=sys.stderr)
+            ok = True
+        if ok:
+            fresh_picks.append(c)
+        else:  # purani khabar: dobara check na ho
+            st["breaking_seen"][c["id"]] = NOW.isoformat()
+    picks = fresh_picks
     for c in picks:
         if STYLE == "google":
             try:
