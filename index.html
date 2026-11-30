@@ -102,9 +102,82 @@ a { color: inherit; text-decoration: none; }
 .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #323232; color: #fff;
   padding: 10px 18px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.show { opacity: 1; }
+
+/* login */
+.gate { position: fixed; inset: 0; z-index: 50; background: linear-gradient(170deg,#21503f,#183a2f 55%,#10261e);
+  display: flex; align-items: center; justify-content: center; padding: 20px; }
+.gate.hide { display: none; }
+.lg { width: 100%; max-width: 380px; background: var(--card); border-radius: 24px; padding: 30px 24px 24px;
+  box-shadow: 0 20px 50px rgba(0,0,0,.35); text-align: center; }
+.lg img { width: 76px; height: 76px; border-radius: 20px; }
+.lg h2 { font-size: 25px; margin-top: 12px; }
+.lg .s { color: var(--muted); font-size: 15px; margin: 2px 0 20px; }
+.lg input { width: 100%; height: 50px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg);
+  color: var(--text); font: inherit; font-size: 17px; padding: 0 16px; margin-bottom: 12px; outline: none; }
+.lg input:focus { border-color: #2e7d5b; }
+.lg .pw { position: relative; }
+.lg .eye { position: absolute; right: 10px; top: 9px; background: none; border: none; font-size: 20px; cursor: pointer; color: var(--muted); }
+.lg .btn { width: 100%; height: 52px; border: none; border-radius: 14px; background: var(--green); color: #fff;
+  font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; margin-top: 4px; }
+.lg .btn:disabled { opacity: .6; }
+.lg .err { color: var(--red); font-size: 15px; min-height: 22px; margin-top: 10px; }
+.lg label.rem { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted); margin: 2px 0 12px; justify-content: flex-start; }
+.lg label.rem input { width: 18px; height: 18px; margin: 0; }
+.who { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--muted); padding: 10px 4px 0; }
+.who button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; padding: 4px 10px; font: inherit; font-size: 14px; cursor: pointer; margin-left: 6px; }
+.modal { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.5); display: none; align-items: center; justify-content: center; padding: 16px; }
+.modal.show { display: flex; }
+.modal .lg { text-align: left; }
+.modal textarea { width: 100%; height: 90px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--bg); color: var(--text);
+  font-family: monospace; font-size: 12.5px; padding: 10px; margin: 8px 0; }
+.modal .note { font-size: 14px; color: var(--muted); line-height: 1.5; }
+.lg .btn2 { width: 100%; height: 46px; border: 1px solid var(--line); border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 16px; cursor: pointer; margin-top: 8px; }
 </style>
 </head>
 <body>
+
+<div class="gate" id="gate">
+  <form class="lg" id="loginForm" autocomplete="on">
+    <img src="icon-192.png" alt="">
+    <h2>पॉलिटिकल संदेश</h2>
+    <div class="s">गोरखपुर ज़ोन · लॉगिन करें</div>
+    <input id="uid" name="username" placeholder="यूज़र ID" autocomplete="username" autocapitalize="none" required>
+    <div class="pw"><input id="upw" name="password" type="password" placeholder="पासवर्ड" autocomplete="current-password" required>
+      <button type="button" class="eye" id="eye" aria-label="पासवर्ड दिखाएं">👁</button></div>
+    <label class="rem"><input type="checkbox" id="remember" checked> मुझे याद रखें</label>
+    <button class="btn" id="loginBtn" type="submit">लॉगिन</button>
+    <div class="err" id="err"></div>
+  </form>
+</div>
+
+<div class="modal" id="pwModal">
+  <div class="lg">
+    <h2 style="margin-top:0">🔑 पासवर्ड बदलें</h2>
+    <div class="note" id="pwWho"></div><br>
+    <input id="cpOld" type="password" placeholder="पुराना पासवर्ड">
+    <input id="cpNew" type="password" placeholder="नया पासवर्ड (कम से कम 6 अक्षर)">
+    <input id="cpNew2" type="password" placeholder="नया पासवर्ड दोबारा">
+    <button class="btn" id="cpMake" type="button">नई लाइन बनाएं</button>
+    <textarea id="cpOut" readonly placeholder="यहाँ नई लाइन आएगी"></textarea>
+    <div class="note" id="cpHelp"></div>
+    <button class="btn2" id="cpCopy" type="button">📋 कॉपी करें</button>
+    <button class="btn2" id="cpClose" type="button">बंद करें</button>
+  </div>
+</div>
+
+<div class="modal" id="adminModal">
+  <div class="lg">
+    <h2 style="margin-top:0">👤 नया यूज़र बनाएं</h2>
+    <div class="note">ID और पासवर्ड डालें, फिर बनी हुई लाइन को GitHub पर <b>users.js</b> की लिस्ट में चिपका दें।</div><br>
+    <input id="nuId" placeholder="नई यूज़र ID (जैसे ramesh)" autocapitalize="none">
+    <input id="nuName" placeholder="नाम (जैसे रमेश जी)">
+    <input id="nuPw" placeholder="पासवर्ड (कम से कम 6 अक्षर)">
+    <button class="btn" id="nuMake" type="button">लाइन बनाएं</button>
+    <textarea id="nuOut" readonly placeholder="यहाँ लाइन आएगी"></textarea>
+    <button class="btn2" id="nuCopy" type="button">📋 कॉपी करें</button>
+    <button class="btn2" id="nuClose" type="button">बंद करें</button>
+  </div>
+</div>
 
 <header class="top">
   <div class="in">
@@ -129,6 +202,7 @@ a { color: inherit; text-decoration: none; }
     <div class="info"><span id="count"></span><span id="updated"></span></div>
   </div>
   <div id="list"><div class="empty">खबरें लोड हो रही हैं…</div></div>
+  <div class="who" id="who"></div>
 </main>
 
 <div class="install" id="install">
@@ -139,6 +213,8 @@ a { color: inherit; text-decoration: none; }
 </div>
 <div class="toast" id="toast"></div>
 
+<script>/* users.js hamesha taaza (password badalte hi asar) */
+document.write('<script src="users.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
 const ZILE = [
   ["Gorakhpur", "गोरखपुर"], ["Deoria", "देवरिया"], ["Kushinagar", "कुशीनगर"], ["Maharajganj", "महराजगंज"],
@@ -322,8 +398,94 @@ if (/iphone|ipad/i.test(navigator.userAgent) && !standalone && !dismissed) {
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
-try { const c = JSON.parse(localStorage.getItem("ps_cache") || "null"); if (c) { NEWS = c.news || []; UPDATED = c.updated ? new Date(c.updated) : null; render(); } } catch (e) {}
-load(false);
+/* ---------------- लॉगिन ---------------- */
+const SALT = "political-sandesh-v1";
+async function sha(t) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+const users = () => (window.PS_USERS || []);
+let ME = null;
+
+function getSession() {
+  for (const st of [localStorage, sessionStorage]) {
+    try { const v = JSON.parse(st.getItem("ps_login") || "null"); if (v) return v; } catch (e) {}
+  }
+  return null;
+}
+function validSession(v) {
+  // users.js se hataya gaya ya password badla gaya to purana login band
+  return v && users().find(u => u.id === v.id && u.h === v.h);
+}
+function startApp(u) {
+  ME = u;
+  $("#gate").classList.add("hide");
+  $("#who").innerHTML = `<span>👤 ${esc(u.name || u.id)}</span><span>` +
+    (u.admin ? `<button id="addUser">➕ नया यूज़र</button>` : "") + `<button id="chpw">🔑 पासवर्ड</button><button id="logout">लॉगआउट</button></span>`;
+  $("#chpw").onclick = () => {
+    $("#pwWho").innerHTML = `ID: <b>${esc(u.id)}</b>`;
+    ["#cpOld", "#cpNew", "#cpNew2", "#cpOut"].forEach(x => $(x).value = "");
+    $("#cpHelp").innerHTML = "";
+    $("#pwModal").classList.add("show");
+  };
+  $("#logout").onclick = logout;
+  if (u.admin) $("#addUser").onclick = () => $("#adminModal").classList.add("show");
+  try { const c = JSON.parse(localStorage.getItem("ps_cache") || "null"); if (c) { NEWS = c.news || []; UPDATED = c.updated ? new Date(c.updated) : null; render(); } } catch (e) {}
+  load(false);
+}
+function logout() {
+  for (const st of [localStorage, sessionStorage]) { try { st.removeItem("ps_login"); st.removeItem("ps_cache"); } catch (e) {} }
+  location.reload();
+}
+let fails = 0, lockUntil = 0;
+$("#eye").onclick = () => { const p = $("#upw"); p.type = p.type === "password" ? "text" : "password"; };
+$("#loginForm").onsubmit = async e => {
+  e.preventDefault();
+  if (Date.now() < lockUntil) { $("#err").textContent = "बहुत बार गलत पासवर्ड। 1 मिनट बाद कोशिश करें।"; return; }
+  const id = $("#uid").value.trim().toLowerCase(), pw = $("#upw").value;
+  $("#loginBtn").disabled = true;
+  const h = await sha(`${id}:${pw}:${SALT}`);
+  const u = users().find(x => x.id.toLowerCase() === id && x.h === h);
+  $("#loginBtn").disabled = false;
+  if (!u) {
+    fails++;
+    if (fails >= 5) { lockUntil = Date.now() + 60000; fails = 0; }
+    $("#err").textContent = "ID या पासवर्ड गलत है";
+    $("#upw").value = ""; return;
+  }
+  const st = $("#remember").checked ? localStorage : sessionStorage;
+  try { st.setItem("ps_login", JSON.stringify({ id: u.id, h: u.h })); } catch (e) {}
+  startApp(u);
+};
+
+/* admin: naya user */
+$("#nuMake").onclick = async () => {
+  const id = $("#nuId").value.trim().toLowerCase().replace(/\s+/g, ""), name = $("#nuName").value.trim(), pw = $("#nuPw").value;
+  if (!id || pw.length < 6) { toast("ID और कम से कम 6 अक्षर का पासवर्ड डालें"); return; }
+  if (users().some(u => u.id.toLowerCase() === id)) { toast("यह ID पहले से है"); return; }
+  const h = await sha(`${id}:${pw}:${SALT}`);
+  $("#nuOut").value = `  { id: "${id}", name: "${name.replace(/"/g, "")}", h: "${h}" },`;
+};
+$("#nuCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#nuOut").value); toast("कॉपी हो गया"); } catch (e) { $("#nuOut").select(); } };
+/* password badalna */
+$("#cpMake").onclick = async () => {
+  const oldPw = $("#cpOld").value, n1 = $("#cpNew").value, n2 = $("#cpNew2").value;
+  if (await sha(`${ME.id.toLowerCase()}:${oldPw}:${SALT}`) !== ME.h) { toast("पुराना पासवर्ड गलत है"); return; }
+  if (n1.length < 6) { toast("नया पासवर्ड कम से कम 6 अक्षर का हो"); return; }
+  if (n1 !== n2) { toast("दोनों नए पासवर्ड एक जैसे नहीं हैं"); return; }
+  const h = await sha(`${ME.id.toLowerCase()}:${n1}:${SALT}`);
+  const name = (ME.name || "").replace(/"/g, "");
+  $("#cpOut").value = `  { id: "${ME.id}", name: "${name}", ${ME.admin ? "admin: true, " : ""}h: "${h}" },`;
+  $("#cpHelp").innerHTML = ME.admin
+    ? "GitHub पर <b>users.js</b> में <b>" + esc(ME.id) + "</b> वाली पुरानी लाइन मिटाकर यह नई लाइन चिपका दें। Commit के 1-2 मिनट बाद नया पासवर्ड चलेगा।"
+    : "यह लाइन कॉपी करके एडमिन को भेजें। एडमिन के बदलने के बाद नया पासवर्ड चलेगा।";
+};
+$("#cpCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#cpOut").value); toast("कॉपी हो गया"); } catch (e) { $("#cpOut").select(); } };
+$("#cpClose").onclick = () => $("#pwModal").classList.remove("show");
+$("#nuClose").onclick = () => $("#adminModal").classList.remove("show");
+
+const sess = validSession(getSession());
+if (sess) startApp(sess); else { $("#gate").classList.remove("hide"); }
 </script>
 </body>
 </html>
