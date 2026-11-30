@@ -1,0 +1,54 @@
+name: Political Sandesh News
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+    - cron: "0 13 * * *"
+    - cron: "30 1-16 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "digest / breaking / test / chatid"
+        required: true
+        default: "test"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: political-sandesh
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Mode tay karo
+        id: m
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ github.event.inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "30 1-16 * * *" ]; then
+            echo "mode=breaking" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=digest" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Bot chalao
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python bot.py "${{ steps.m.outputs.mode }}"
+      - name: Yaad save karo
+        if: always()
+        run: |
+          git config user.name "political-sandesh-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/seen.json
+          git diff --cached --quiet || git commit -m "update seen news [skip ci]"
+          git pull --rebase || true
+          git push || true
