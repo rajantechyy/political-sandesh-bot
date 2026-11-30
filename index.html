@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>पॉलिटिकल संदेश · गोरखपुर ज़ोन</title>
+<meta name="description" content="गोरखपुर ज़ोन के 10 ज़िलों और 62 विधानसभा सीटों की राजनीतिक खबरें">
+<meta name="theme-color" content="#183a2f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="पॉलिटिकल संदेश">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #eef1f5; --card: #ffffff; --text: #1f1f1f; --muted: #5f6368; --line: #e3e6ea;
+  --link: #1a0dab; --green: #183a2f; --gold: #d8b878; --chip: #ffffff; --chip-on: #183a2f;
+  --red-bg: #fce8e6; --red: #c5221f; --org-bg: #fef3e0; --org: #b06000; --gry-bg: #f1f3f4; --gry: #3c4043;
+  --blue-bg: #e8f0fe; --blue: #1967d2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111413; --card: #1c201f; --text: #e8eaed; --muted: #9aa0a6; --line: #2d3331;
+    --link: #8ab4f8; --chip: #1c201f; --gry-bg: #2a2f2d; --gry: #d0d4d2; --red-bg: #3b1c1a; --red: #f28b82;
+    --org-bg: #3a2c14; --org: #fdd663; --blue-bg: #1d2a40; --blue: #8ab4f8;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { background: var(--bg); color: var(--text); font-family: 'Hind', 'Noto Sans Devanagari', system-ui, sans-serif;
+  font-size: 17px; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 0 12px 90px; }
+
+/* header */
+.top { background: var(--green); color: #fff; border-bottom: 5px solid #c9a96e;
+  padding: calc(18px + env(safe-area-inset-top)) 16px 18px; }
+.top .in { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+.top .logo { width: 46px; height: 46px; border-radius: 12px; flex: none; }
+.top h1 { font-size: 23px; line-height: 1.15; font-weight: 700; }
+.top .sub { font-size: 14px; color: #cfe0d8; margin-top: 2px; }
+.top .grow { flex: 1; min-width: 0; }
+.iconbtn { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); color: #fff;
+  width: 42px; height: 42px; border-radius: 50%; font-size: 20px; cursor: pointer; flex: none; }
+.iconbtn.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* sticky controls */
+.ctrl { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 0 8px; }
+.search { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 26px; padding: 0 14px; height: 46px; }
+.search input { flex: 1; border: none; outline: none; background: none; color: var(--text); font: inherit; font-size: 17px; }
+.tabs { display: flex; gap: 8px; margin-top: 10px; }
+.tab { flex: 1; text-align: center; padding: 9px 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+  font-weight: 600; font-size: 15px; cursor: pointer; color: var(--muted); }
+.tab.on { background: var(--chip-on); color: #fff; border-color: var(--chip-on); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 2px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; padding: 7px 14px; border-radius: 20px; background: var(--chip); border: 1px solid var(--line);
+  font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.chip b { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.chip.on { background: var(--chip-on); color: #fff; border-color: var(--chip-on); }
+.chip.on b { color: var(--gold); }
+
+.info { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); padding: 6px 4px 0; }
+
+/* day group */
+.day { font-size: 15px; font-weight: 700; color: var(--muted); margin: 18px 6px 8px; letter-spacing: .3px; }
+.box { background: var(--card); border-radius: 20px; padding: 0 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+/* news item: Google News jaisa */
+.item { display: flex; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.item:last-child { border-bottom: none; }
+.txt { flex: 1; min-width: 0; }
+.src { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.src .l { width: 22px; height: 22px; border-radius: 6px; color: #fff; font-size: 13px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.src .more { color: var(--muted); font-weight: 500; }
+.hl { font-size: 19px; line-height: 1.38; font-weight: 600; color: var(--link); display: block; }
+.desc { font-size: 15.5px; line-height: 1.45; color: var(--muted); margin-top: 6px;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; align-items: center; }
+.tag { padding: 2px 10px; border-radius: 14px; font-size: 13px; font-weight: 600; background: var(--gry-bg); color: var(--gry); }
+.tag.red { background: var(--red-bg); color: var(--red); } .tag.org { background: var(--org-bg); color: var(--org); }
+.tag.sw { background: var(--blue-bg); color: var(--blue); }
+.row2 { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.ago { font-size: 13.5px; color: var(--muted); }
+.share { background: none; border: none; color: var(--muted); font-size: 13.5px; font-family: inherit; cursor: pointer; padding: 4px 0 4px 10px; }
+.thumb { width: 92px; height: 92px; border-radius: 14px; overflow: hidden; flex: none; background: var(--gry-bg); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.empty { text-align: center; color: var(--muted); padding: 50px 20px; font-size: 16px; line-height: 1.6; }
+.install { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 696px; margin: 0 auto;
+  background: var(--green); color: #fff; border-radius: 16px; padding: 12px 14px; display: none; align-items: center; gap: 10px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.25); z-index: 9; font-size: 15px; }
+.install.show { display: flex; }
+.install .grow { flex: 1; }
+.install button { border: none; border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+.install .go { background: var(--gold); color: #1d2b25; }
+.install .x { background: transparent; color: #cfe0d8; padding: 8px; }
+.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #323232; color: #fff;
+  padding: 10px 18px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="in">
+    <img class="logo" src="icon-192.png" alt="">
+    <div class="grow">
+      <h1>पॉलिटिकल संदेश</h1>
+      <div class="sub">गोरखपुर ज़ोन · 10 ज़िले · 62 सीटें</div>
+    </div>
+    <button class="iconbtn" id="refresh" title="ताज़ा करें" aria-label="ताज़ा करें">↻</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="ctrl">
+    <label class="search">🔎<input id="q" type="search" placeholder="सीट, नेता, पार्टी या ज़िला खोजें…" autocomplete="off"></label>
+    <div class="tabs">
+      <div class="tab on" data-tab="all">ताज़ा</div>
+      <div class="tab" data-tab="big">🔴 बड़ी खबरें</div>
+      <div class="tab" data-tab="sw">🔄 दल-बदल</div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="info"><span id="count"></span><span id="updated"></span></div>
+  </div>
+  <div id="list"><div class="empty">खबरें लोड हो रही हैं…</div></div>
+</main>
+
+<div class="install" id="install">
+  <span style="font-size:24px">📲</span>
+  <div class="grow" id="installText">इसे फोन की होम स्क्रीन पर ऐप की तरह लगाएं</div>
+  <button class="go" id="installGo">लगाएं</button>
+  <button class="x" id="installX" aria-label="बंद करें">✕</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const ZILE = [
+  ["Gorakhpur", "गोरखपुर"], ["Deoria", "देवरिया"], ["Kushinagar", "कुशीनगर"], ["Maharajganj", "महराजगंज"],
+  ["Basti", "बस्ती"], ["Sant Kabir Nagar", "संत कबीर नगर"], ["Siddharthnagar", "सिद्धार्थनगर"],
+  ["Azamgarh", "आजमगढ़"], ["Mau", "मऊ"], ["Ballia", "बलिया"]
+];
+const COLORS = { "अमर उजाला": "#d32f2f", "दैनिक जागरण": "#c62828", "हिन्दुस्तान": "#1565c0", "दैनिक भास्कर": "#ef6c00",
+  "नवभारत टाइम्स": "#ad1457", "आज तक": "#b71c1c", "एबीपी न्यूज़": "#283593", "पत्रिका": "#6a1b9a", "ईटीवी भारत": "#00695c" };
+const PAL = ["#1a73e8", "#188038", "#a142f4", "#e37400", "#d93025", "#12b5cb"];
+const MONTHS = ["जनवरी","फरवरी","मार्च","अप्रैल","मई","जून","जुलाई","अगस्त","सितंबर","अक्टूबर","नवंबर","दिसंबर"];
+
+let NEWS = [], UPDATED = null;
+const state = { tab: "all", zila: "", q: "" };
+try { Object.assign(state, JSON.parse(localStorage.getItem("ps_state") || "{}"), { q: "" }); } catch (e) {}
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const color = n => COLORS[n] || PAL[[...(n || "?")].reduce((a, c) => a + c.charCodeAt(0), 0) % PAL.length];
+
+function dataUrls() {
+  const urls = [];
+  const h = location.hostname;
+  if (h.endsWith(".github.io")) {
+    const owner = h.split(".")[0];
+    const repo = location.pathname.split("/").filter(Boolean)[0] || `${owner}.github.io`;
+    urls.push(`https://raw.githubusercontent.com/${owner}/${repo}/main/data/seen.json?t=${Date.now()}`);
+  }
+  urls.push(`data/seen.json?t=${Date.now()}`);
+  return urls;
+}
+
+async function load(manual) {
+  $("#refresh").classList.add("spin");
+  let ok = false;
+  for (const u of dataUrls()) {
+    try {
+      const r = await fetch(u, { cache: "no-store" });
+      if (!r.ok) continue;
+      const j = await r.json();
+      NEWS = j.news || [];
+      UPDATED = j.updated ? new Date(j.updated) : null;
+      ok = true;
+      try { localStorage.setItem("ps_cache", JSON.stringify({ news: NEWS, updated: j.updated })); } catch (e) {}
+      break;
+    } catch (e) {}
+  }
+  if (!ok) {
+    try {
+      const c = JSON.parse(localStorage.getItem("ps_cache") || "null");
+      if (c) { NEWS = c.news || []; UPDATED = c.updated ? new Date(c.updated) : null; }
+    } catch (e) {}
+    if (manual) toast("इंटरनेट नहीं मिला, पुरानी खबरें दिखा रहे हैं");
+  } else if (manual) toast("खबरें ताज़ा हो गईं");
+  $("#refresh").classList.remove("spin");
+  render();
+}
+
+function ago(d) {
+  const m = Math.max(1, Math.round((Date.now() - d) / 60000));
+  if (m < 60) return `${m} मिनट पहले`;
+  const h = Math.round(m / 60);
+  if (h < 24) return h === 1 ? "1 घंटा पहले" : `${h} घंटे पहले`;
+  const dd = Math.round(h / 24);
+  return dd === 1 ? "कल" : `${dd} दिन पहले`;
+}
+function dayLabel(d) {
+  const ist = x => new Date(x.getTime() + (330 + x.getTimezoneOffset()) * 60000);
+  const a = ist(d), n = ist(new Date());
+  const key = x => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  const y = new Date(n); y.setDate(n.getDate() - 1);
+  if (key(a) === key(n)) return "आज";
+  if (key(a) === key(y)) return "कल";
+  return `${a.getDate()} ${MONTHS[a.getMonth()]}`;
+}
+
+function filtered() {
+  const q = state.q.trim().toLowerCase();
+  return NEWS.filter(n => {
+    if (state.zila && n.z !== state.zila) return false;
+    if (state.tab === "big" && n.imp < 3) return false;
+    if (state.tab === "sw" && !n.sw && n.cat !== "दल-बदल") return false;
+    if (q) {
+      const hay = [n.t, n.d, n.zh, n.z, (n.seat || []).join(" "), (n.s || []).map(x => x.n).join(" "), n.cat, n.sw].join(" ").toLowerCase();
+      return q.split(/\s+/).every(w => hay.includes(w));
+    }
+    return true;
+  });
+}
+
+function chips() {
+  const base = NEWS.filter(n => state.tab === "all" || (state.tab === "big" ? n.imp >= 3 : (n.sw || n.cat === "दल-बदल")));
+  const cnt = z => base.filter(n => n.z === z).length;
+  let h = `<div class="chip ${state.zila ? "" : "on"}" data-z="">सभी<b>${base.length}</b></div>`;
+  for (const [en, hi] of ZILE) h += `<div class="chip ${state.zila === en ? "on" : ""}" data-z="${en}">${hi}<b>${cnt(en)}</b></div>`;
+  $("#chips").innerHTML = h;
+  $("#chips").querySelectorAll(".chip").forEach(c => c.onclick = () => { state.zila = c.dataset.z; save(); render(); });
+  const on = $("#chips .chip.on");
+  if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+function card(n) {
+  const src = (n.s && n.s[0]) || { n: "", u: n.u };
+  const more = n.s && n.s.length > 1 ? `<span class="more">+${n.s.length - 1}</span>` : "";
+  const impTag = n.imp >= 3 ? `<span class="tag red">बड़ी खबर</span>` : n.imp === 2 ? `<span class="tag org">अहम</span>` : "";
+  const tags = [impTag, `<span class="tag">${esc(n.cat)}</span>`,
+    n.sw ? `<span class="tag sw">${esc(n.sw)}</span>` : "",
+    `<span class="tag">📍 ${esc(n.zh)}</span>`,
+    (n.seat || []).length ? `<span class="tag">सीट: ${esc(n.seat.join(", "))}</span>` : ""].join("");
+  const img = n.img ? `<a class="thumb" href="${esc(n.u)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(n.img)}" alt="" onerror="this.parentNode.remove()"></a>` : "";
+  return `<article class="item">
+    <div class="txt">
+      <div class="src"><span class="l" style="background:${color(src.n)}">${esc([...(src.n || "?")][0])}</span>${esc(src.n)} ${more}</div>
+      <a class="hl" href="${esc(n.u)}" target="_blank" rel="noopener">${esc(n.t)}</a>
+      ${n.d ? `<div class="desc">${esc(n.d)}</div>` : ""}
+      <div class="tags">${tags}</div>
+      <div class="row2"><span class="ago">${ago(new Date(n.p))}</span>
+        <button class="share" data-id="${esc(n.id)}">↗ शेयर</button></div>
+    </div>${img}
+  </article>`;
+}
+
+function render() {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === state.tab));
+  chips();
+  const list = filtered();
+  $("#count").textContent = `${list.length} खबरें`;
+  $("#updated").textContent = UPDATED ? `अपडेट: ${ago(UPDATED)}` : "";
+  if (!NEWS.length) {
+    $("#list").innerHTML = `<div class="empty">अभी कोई खबर नहीं है।<br>बॉट के अगले रन के बाद यहाँ खबरें दिखेंगी।</div>`;
+    return;
+  }
+  if (!list.length) {
+    $("#list").innerHTML = `<div class="empty">इस चुनाव में कोई खबर नहीं मिली।<br>कोई दूसरा ज़िला या शब्द आज़माएं।</div>`;
+    return;
+  }
+  let h = "", cur = null, open = false;
+  for (const n of list) {
+    const d = dayLabel(new Date(n.p));
+    if (d !== cur) {
+      if (open) h += "</div>";
+      h += `<div class="day">${d}</div><div class="box">`;
+      cur = d; open = true;
+    }
+    h += card(n);
+  }
+  if (open) h += "</div>";
+  $("#list").innerHTML = h;
+  $("#list").querySelectorAll(".share").forEach(b => b.onclick = () => share(NEWS.find(n => n.id === b.dataset.id)));
+}
+
+async function share(n) {
+  if (!n) return;
+  const text = `${n.t}\n📍 ${n.zh}${(n.seat || []).length ? " · सीट: " + n.seat.join(", ") : ""}\n${n.u}\n\n— पॉलिटिकल संदेश · गोरखपुर ज़ोन`;
+  if (navigator.share) { try { await navigator.share({ title: n.t, text }); } catch (e) {} return; }
+  try { await navigator.clipboard.writeText(text); toast("खबर कॉपी हो गई"); } catch (e) { window.open("https://wa.me/?text=" + encodeURIComponent(text)); }
+}
+
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); }
+function save() { try { localStorage.setItem("ps_state", JSON.stringify({ tab: state.tab, zila: state.zila })); } catch (e) {} }
+
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => { state.tab = t.dataset.tab; save(); render(); });
+let qt; $("#q").oninput = e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; render(); }, 150); };
+$("#refresh").onclick = () => load(true);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
+setInterval(() => { if (!document.hidden) load(false); }, 10 * 60 * 1000);
+
+/* Home screen par lagana */
+let deferred = null;
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+let dismissed = false; try { dismissed = localStorage.getItem("ps_install_x") === "1"; } catch (e) {}
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; if (!dismissed && !standalone) $("#install").classList.add("show"); });
+$("#installGo").onclick = async () => {
+  if (deferred) { deferred.prompt(); await deferred.userChoice; deferred = null; $("#install").classList.remove("show"); }
+  else toast("ब्राउज़र मेनू ⋮ / शेयर ⬆ में 'Add to Home Screen' चुनें");
+};
+$("#installX").onclick = () => { $("#install").classList.remove("show"); try { localStorage.setItem("ps_install_x", "1"); } catch (e) {} };
+if (/iphone|ipad/i.test(navigator.userAgent) && !standalone && !dismissed) {
+  $("#installText").textContent = "शेयर ⬆ दबाकर 'Add to Home Screen' चुनें";
+  $("#installGo").style.display = "none";
+  $("#install").classList.add("show");
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+try { const c = JSON.parse(localStorage.getItem("ps_cache") || "null"); if (c) { NEWS = c.news || []; UPDATED = c.updated ? new Date(c.updated) : null; render(); } } catch (e) {}
+load(false);
+</script>
+</body>
+</html>

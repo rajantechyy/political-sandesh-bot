@@ -328,7 +328,7 @@ def save_state(st):
     st.pop("seen", None)
     os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(st, f, ensure_ascii=False, indent=1, sort_keys=True)
+        json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
 
 
 # ---------------------------------------------------------------- telegram
@@ -616,8 +616,17 @@ def google_card(c, breaking=False):
     return text, url
 
 
+_CD = {}
+
+
 def card_data(c):
-    """Image card ke liye ek khabar: asli link, photo, tags."""
+    """Image card ke liye ek khabar: asli link, photo, tags. (ek baar banake yaad rakhte hain)"""
+    if c["id"] not in _CD:
+        _CD[c["id"]] = _card_data(c)
+    return _CD[c["id"]]
+
+
+def _card_data(c):
     m = meta(c)
     src, glink = c["sources"][0]
     url = real_url(glink)
@@ -630,6 +639,46 @@ def card_data(c):
         "switch": party_switch(c["title"]) and "{} → {}".format(*[x or "?" for x in party_switch(c["title"])]),
         "seat": ", ".join(x.split(" (")[0] for x in c["seats"]), "url": url,
     } | dict(zip(("img", "desc"), cards.page_meta(url, clean_title(c["title"]))))
+
+
+# ---------------------------------------------------------------- web app data
+APP_DAYS = 7      # app mein kitne din ki khabrein
+APP_MAX = 700
+
+
+def app_add(st, clusters):
+    """Web app ke liye khabrein data/seen.json ke 'news' mein jodna."""
+    news = {n["id"]: n for n in st.get("news", [])}
+    for c in clusters:
+        cd = _CD.get(c["id"], {})
+        sw = party_switch(c["title"])
+        item = {
+            "id": c["id"],
+            "t": clean_title(c["title"]),
+            "d": cd.get("desc", ""),
+            "img": cd.get("img") or "",
+            "u": cd.get("url") or c["sources"][0][1],
+            "s": [{"n": src_hi(n), "u": u} for n, u in c["sources"][:4]],
+            "z": c["district"],
+            "zh": DISTRICTS[c["district"]]["hi"][0],
+            "seat": [x.split(" (")[0] for x in c["seats"]],
+            "p": c["pub"].isoformat(),
+            "imp": {"🔴": 3, "🟠": 2}.get(dot(c), 1),
+            "cat": category(c["title"]).split(" ", 1)[1],
+            "sw": f"{sw[0] or '?'} → {sw[1]}" if sw else "",
+        }
+        old = news.get(c["id"])
+        if old:  # purani jaankari na khoyein
+            for k in ("d", "img"):
+                item[k] = item[k] or old.get(k, "")
+            if not cd.get("url"):
+                item["u"] = old.get("u", item["u"])
+            item["imp"] = max(item["imp"], old.get("imp", 1))
+        news[c["id"]] = item
+    cutoff = (NOW - timedelta(days=APP_DAYS)).isoformat()
+    keep = sorted((n for n in news.values() if n["p"] >= cutoff), key=lambda n: n["p"], reverse=True)
+    st["news"] = keep[:APP_MAX]
+    st["updated"] = NOW.isoformat()
 
 
 def caption_for(dname, items, breaking=False):
@@ -765,6 +814,10 @@ def run_digest():
     for c in clusters:
         st["digest_seen"][c["id"]] = NOW.isoformat()
     st["last_digest"] = NOW.isoformat()
+    try:
+        app_add(st, clusters)
+    except Exception as e:
+        print(f"[warn] app data: {e}", file=sys.stderr)
     save_state(st)
     print(f"digest: {len(shown)} khabrein")
 
@@ -795,6 +848,10 @@ def run_breaking():
         else:
             send(f"🚨 <b>ब्रेकिंग · {esc(DISTRICTS[c['district']]['hi'][0])}</b>\n\n" + fmt_item(c))
         st["breaking_seen"][c["id"]] = NOW.isoformat()
+    try:
+        app_add(st, clusters)
+    except Exception as e:
+        print(f"[warn] app data: {e}", file=sys.stderr)
     save_state(st)
     print(f"breaking: {len(picks)} alert")
 
