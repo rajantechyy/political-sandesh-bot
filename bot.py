@@ -326,6 +326,10 @@ def save_state(st):
     for k in ("breaking_seen", "digest_seen"):
         st[k] = {i: ts for i, ts in st[k].items() if ts >= cutoff}
     st.pop("seen", None)
+    try:
+        prune_share(st)
+    except Exception as e:
+        print(f"[warn] purani share files: {e}", file=sys.stderr)
     os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
@@ -714,6 +718,193 @@ def buttons_for(items):
     return out
 
 
+WA_MAX = 2000  # button ke link ki lambai ki seema (bahut lamba link Telegram mana kar sakta hai)
+
+
+def _wa_len(s):
+    return len(urllib.parse.quote(s, safe=""))
+
+
+# ---------------------------------------------------------------- WhatsApp share page
+# Har card ki photo + ek chhota page GitHub Pages par (k/ folder). WhatsApp us page ka
+# link dekh kar yahi card preview mein dikhata hai.
+SHARE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "k")
+SHARE_DAYS = 7
+
+
+def share_base():
+    """https://<owner>.github.io/<repo>/  (GitHub Actions mein apne aap pata chalta hai)"""
+    base = os.environ.get("SHARE_BASE_URL", "").strip()
+    if base:
+        return base.rstrip("/") + "/"
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" not in repo:
+        return ""
+    owner, name = repo.split("/", 1)
+    if name.lower() == f"{owner.lower()}.github.io":
+        return f"https://{owner.lower()}.github.io/"
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+def _share_image(png_path, out_base):
+    """WhatsApp ko halki photo chahiye: JPG, 800px chaudi, ~300KB se kam."""
+    try:
+        try:
+            from PIL import Image
+        except ImportError:
+            import subprocess
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=True, timeout=180)
+            from PIL import Image
+        im = Image.open(png_path).convert("RGB")
+        if im.width > 800:
+            im = im.resize((800, round(im.height * 800 / im.width)), Image.LANCZOS)
+        out = out_base + ".jpg"
+        for q in (85, 75, 65, 55):
+            im.save(out, "JPEG", quality=q, optimize=True, progressive=True)
+            if os.path.getsize(out) <= 290_000:
+                break
+        return out
+    except Exception as e:
+        print(f"[warn] jpg nahi bana, png hi rakh rahe: {e}", file=sys.stderr)
+        import shutil
+        out = out_base + ".png"
+        shutil.copyfile(png_path, out)
+        return out
+
+
+def _share_html(title, desc, img_url, page_url, dname, items, breaking):
+    a = lambda s: html.escape(s or "", quote=True)
+    rows = "".join(
+        f'<a class="it" href="{a(it["url"])}"><b>{a(it["title"])}</b>'
+        f'<span>{a(it.get("src_plain", ""))} · पूरी खबर पढ़ें ↗</span></a>'
+        for it in items)
+    return f"""<!doctype html>
+<html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{a(title)}</title>
+<meta name="description" content="{a(desc)}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="पॉलिटिकल संदेश · गोरखपुर ज़ोन">
+<meta property="og:title" content="{a(title)}">
+<meta property="og:description" content="{a(desc)}">
+<meta property="og:url" content="{a(page_url)}">
+<meta property="og:image" content="{a(img_url)}">
+<meta property="og:image:secure_url" content="{a(img_url)}">
+<meta property="og:image:alt" content="{a(title)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{a(img_url)}">
+<style>
+body{{margin:0;background:#eef1f5;font-family:system-ui,'Noto Sans Devanagari',sans-serif;color:#111}}
+.w{{max-width:640px;margin:0 auto;padding:14px}}
+img{{width:100%;border-radius:14px;display:block}}
+.it{{display:block;background:#fff;border-radius:12px;padding:12px 14px;margin-top:10px;text-decoration:none;color:#1a3fb0}}
+.it span{{display:block;color:#666;font-size:13px;margin-top:4px}}
+.f{{text-align:center;color:#888;font-size:12px;margin:16px 0}}
+</style></head><body><div class="w">
+<img src="{a(img_url)}" alt="{a(title)}">
+{rows}
+<div class="f">🗳️ पॉलिटिकल संदेश · गोरखपुर ज़ोन</div>
+</div></body></html>
+"""
+
+
+def make_share(st, key, png_path, dname, items, breaking=False):
+    """Card ki photo + page k/ mein likhna. Page ka link lautata hai (na ban sake to '')."""
+    base = share_base()
+    if not base or not png_path or not os.path.exists(png_path):
+        return ""
+    try:
+        os.makedirs(SHARE_DIR, exist_ok=True)
+        for ext in (".jpg", ".png", ".html"):  # isi key ki purani files hata do
+            p = os.path.join(SHARE_DIR, key + ext)
+            if os.path.exists(p):
+                os.remove(p)
+        img = _share_image(png_path, os.path.join(SHARE_DIR, key))
+        img_url = base + "k/" + os.path.basename(img)
+        page_url = base + f"k/{key}.html"
+        first = items[0]["title"]
+        title = (f"🚨 ब्रेकिंग · {dname}: " if breaking else f"📍 {dname}: ") + first
+        if len(items) > 1:
+            title += f" (+{len(items)-1} खबरें)"
+        desc = items[0].get("desc") or " | ".join(it["title"] for it in items[1:3]) or "पॉलिटिकल संदेश · गोरखपुर ज़ोन"
+        with open(os.path.join(SHARE_DIR, key + ".html"), "w", encoding="utf-8") as f:
+            f.write(_share_html(title, desc, img_url, page_url, dname, items, breaking))
+        st.setdefault("share", {})[key] = NOW.isoformat()
+        out = os.environ.get("GITHUB_OUTPUT")
+        if out:
+            with open(out, "a") as f:
+                f.write("share=1\n")
+        return page_url
+    except Exception as e:
+        print(f"[warn] share page nahi bana: {e}", file=sys.stderr)
+        return ""
+
+
+def prune_share(st):
+    """SHARE_DAYS se purani photo/page hata do, taaki repo halka rahe."""
+    cutoff = (NOW - timedelta(days=SHARE_DAYS)).isoformat()
+    sh = st.setdefault("share", {})
+    for key in [k for k, ts in sh.items() if ts < cutoff]:
+        for ext in (".jpg", ".png", ".html"):
+            p = os.path.join(SHARE_DIR, key + ext)
+            if os.path.exists(p):
+                os.remove(p)
+        sh.pop(key, None)
+
+
+def wa_text(dname, items, breaking=False, share_url=""):
+    """WhatsApp ke liye wahi khabar, WhatsApp wale bold (*...*) aur poore link ke saath."""
+    def plain(s):
+        return s.replace("*", "")
+
+    head = (f"🚨 *ब्रेकिंग · {plain(dname)}*" if breaking
+            else f"📍 *{plain(dname)}* · {khabar(len(items))}")
+    foot = "\n\n🗳️ पॉलिटिकल संदेश · गोरखपुर ज़ोन"
+
+    if share_url:  # ek hi link: WhatsApp usi ka card-preview banayega
+        def build_s(tmax=None):
+            ts = []
+            for i, it in enumerate(items, 1):
+                t = plain(it["title"])
+                if tmax and len(t) > tmax:
+                    t = t[:tmax].rsplit(" ", 1)[0] + "…"
+                ts.append(("" if len(items) == 1 else f"{i}. ") + f"*{t}*")
+            return head + "\n\n" + "\n\n".join(ts) + f"\n\n🔗 पूरी खबर: {share_url}" + foot
+
+        for tmax in (None, 90, 50):
+            txt = build_s(tmax)
+            if _wa_len(txt) <= WA_MAX:
+                return txt
+        return txt
+
+    def build(with_desc, tmax=None):
+        blocks = []
+        for i, it in enumerate(items, 1):
+            num = "" if len(items) == 1 else f"{i}. "
+            t = plain(it["title"])
+            if tmax and len(t) > tmax:
+                t = t[:tmax].rsplit(" ", 1)[0] + "…"
+            b = f"{num}*{t}*"
+            if with_desc and it.get("desc"):
+                d = it["desc"] if len(it["desc"]) <= 160 else it["desc"][:160].rsplit(" ", 1)[0] + "…"
+                b += f"\n{plain(d)}"
+            b += f"\n🔗 {it['url']}"
+            blocks.append(b)
+        return head + "\n\n" + "\n\n".join(blocks) + foot
+
+    for opts in ((True, None), (False, None), (False, 70), (False, 40)):
+        txt = build(*opts)
+        if _wa_len(txt) <= WA_MAX:
+            return txt
+    return txt
+
+
+def wa_button(dname, items, breaking=False, share_url=""):
+    """Ek tap: WhatsApp khulega, khabar pehle se likhi hogi, bas contact chuniye."""
+    url = "https://wa.me/?text=" + urllib.parse.quote(wa_text(dname, items, breaking, share_url), safe="")
+    return {"text": "📲 WhatsApp पर भेजें", "url": url}
+
+
 def fmt_item(c, n=None):  # breaking ke liye
     if STYLE == "card":
         return item_card(c)
@@ -758,8 +949,12 @@ def run_digest():
             for d in order:
                 items = [card_data(c) for c in by_d[d]]
                 png = cards.render(cards.district_html(DISTRICTS[d]["hi"][0], date_str, items))
+                key = "d" + hashlib.sha1(f"{d}|{now_ist:%Y-%m-%d}|{when}".encode()).hexdigest()[:12]
+                surl = make_share(st, key, png, DISTRICTS[d]["hi"][0], items)
                 send_photo(png, caption=caption_for(DISTRICTS[d]["hi"][0], items),
-                           buttons=buttons_for(items), silent=True)
+                           buttons=buttons_for(items) + [wa_button(DISTRICTS[d]["hi"][0], items,
+                                                                   share_url=surl)],
+                           silent=True)
             cards.close()
         except Exception as e:  # tasveer na bane to text wala design
             print(f"[warn] image card fail, text bhej rahe: {e}", file=sys.stderr)
@@ -840,8 +1035,12 @@ def run_breaking():
                 it = card_data(c)
                 png = cards.render(cards.district_html(DISTRICTS[c["district"]]["hi"][0],
                                                        hi_date(NOW.astimezone(IST)), [it], breaking=True))
+                surl = make_share(st, "b" + c["id"][:12], png, DISTRICTS[c["district"]]["hi"][0], [it],
+                                  breaking=True)
                 send_photo(png, caption=caption_for(DISTRICTS[c["district"]]["hi"][0], [it], breaking=True),
-                           buttons=buttons_for([it]), silent=False)
+                           buttons=buttons_for([it]) + [wa_button(DISTRICTS[c["district"]]["hi"][0], [it],
+                                                                   breaking=True, share_url=surl)],
+                           silent=False)
             except Exception as e:
                 print(f"[warn] breaking card fail: {e}", file=sys.stderr)
                 text, url = google_card(c, breaking=True)
