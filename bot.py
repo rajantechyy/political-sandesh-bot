@@ -443,6 +443,15 @@ def real_url(gurl):
     global _DECODER
     if "news.google.com" not in gurl or os.environ.get("DRY_RUN") == "1":
         return gurl
+    _load_decoder()
+    if not _DECODER:
+        DECODE_STATS["fail"] += 1
+        return gurl
+    return _decode(gurl)
+
+
+def _load_decoder():
+    global _DECODER
     if _DECODER is None:
         try:
             from googlenewsdecoder import gnewsdecoder
@@ -456,14 +465,16 @@ def real_url(gurl):
                 print(f"[warn] decoder nahi mila: {e}", file=sys.stderr)
                 gnewsdecoder = False
         _DECODER = gnewsdecoder
-    if not _DECODER:
-        DECODE_STATS["fail"] += 1
-        return gurl
+    return _DECODER
+
+
+def _decode(gurl):
     why = ""
     for attempt in range(3):  # Google kabhi 'thoda ruko' bolta hai: ruk kar dobara
         try:
             r = _DECODER(gurl, interval=1 + attempt * 2)
-            if r and r.get("status") and r.get("decoded_url"):
+            # decoder kabhi "status" aur kabhi "success" naam se jawab deta hai: dono maano
+            if r and (r.get("status") or r.get("success")) and r.get("decoded_url"):
                 DECODE_STATS["ok"] += 1
                 return r["decoded_url"]
             why = (r or {}).get("message") or str(r)
@@ -1147,6 +1158,50 @@ def run_test():
          "सुबह 7:30 और शाम 6:30 बजे ब्रीफ आएगा, और बड़ी राजनीतिक खबर पर तुरंत 🚨 ब्रेकिंग।")
 
 
+def run_linktest():
+    """Sirf jaanch: pichhli khabron ke Google link asli link mein badalte hain ya nahi. Telegram par kuch nahi jaata."""
+    import cards
+    st = load_state()
+    news = [n for n in st.get("news", []) if "news.google.com" in n.get("u", "")]
+    news = sorted(news, key=lambda n: n["p"], reverse=True)[:5]
+    _load_decoder()
+    try:
+        import googlenewsdecoder
+        print("decoder version:", getattr(googlenewsdecoder, "__version__", "?"))
+    except Exception as e:
+        print("decoder import:", repr(e))
+    if not news:
+        print("Koi Google link nahi mila jaanchne ko.")
+    for n in news:
+        print("=" * 50)
+        print("Khabar :", n["t"][:80])
+        g = n["u"]
+        _load_decoder()
+        try:
+            r = _DECODER(g, interval=1) if _DECODER else None
+        except Exception as e:
+            r = {"status": False, "message": repr(e)}
+        print("Decoder:", json.dumps(r, ensure_ascii=False)[:400])
+        # seedha Google link kholne par kya aata hai
+        try:
+            req = urllib.request.Request(g, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                                     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                body = resp.read(300000).decode("utf-8", "ignore")
+                print("Google page:", resp.status, resp.geturl()[:120], "| size", len(body),
+                      "| data-n-a-sg" if "data-n-a-sg" in body else "| (sg nahi)",
+                      "| consent" if "consent.google" in resp.geturl() else "")
+        except Exception as e:
+            print("Google page error:", repr(e)[:200])
+        u = r.get("decoded_url") if r and (r.get("status") or r.get("success")) else ""
+        if u:
+            info = cards.page_info(u, n["t"])
+            print("Asli link:", u[:120])
+            print("Poori headline:", (info["full_title"] or "-")[:120])
+            print("Asli tareekh:", info["published"])
+        time.sleep(3)
+
+
 def run_chatid():
     res = tg("getUpdates", {"allowed_updates": json.dumps(["channel_post", "message"])})
     seen = set()
@@ -1163,4 +1218,4 @@ def run_chatid():
 if __name__ == "__main__":
     mode = (sys.argv[1] if len(sys.argv) > 1 else "digest").lower()
     {"digest": run_digest, "breaking": run_breaking, "test": run_test,
-     "chatid": run_chatid}.get(mode, run_digest)()
+     "chatid": run_chatid, "linktest": run_linktest}.get(mode, run_digest)()
